@@ -160,7 +160,8 @@ const KEY = 'reminder-app-v1';
 const STATUSES = [['todo', 'To do'], ['doing', 'Doing'], ['done', 'Done']];
 const HELP = "Send a task, e.g. \"Call Sam at 3pm\" or \"Send report by 20th\".\n" +
   "Replies: WOC orders done · done for today · banner in progress\n" +
-  "later · remind me tomorrow · list · delete pay rent\n" +
+  "later · remind me tomorrow · move banner to Friday\n" +
+  "undo · reopen WOC orders · list · delete pay rent\n" +
   "Start with \"add\" to save anything as a task. Put daily or weekly in the name to repeat it.";
 
 let state = loadState();
@@ -279,6 +280,47 @@ function applyStatus(t, status) {
 
 const names = list => list.slice(0, 4).map(t => '"' + t.title + '"').join(' or ');
 
+// "Reports: A, B, C" with only A done: keep B and C open.
+function splitList(t, query) {
+  const m = t.title.match(/^([^:;]{2,30}):\s*([^;]+)$/);
+  if (!m) return null;
+  const items = m[2].split(/\s*(?:,|\band\b)\s*/i).filter(Boolean);
+  const head = words(m[1]);
+  const q = words(query).filter(w => !head.includes(w));
+  if (items.length < 2 || !q.length) return null;
+  const hit = items.filter(it => words(it).every(w => q.includes(w)) || q.every(w => words(it).includes(w)));
+  const covered = q.every(w => hit.some(it => words(it).includes(w)));
+  if (!hit.length || hit.length === items.length || !covered) return null;
+  t.title = m[1] + ': ' + items.filter(it => !hit.includes(it)).join(', ');
+  const done = m[1] + ': ' + hit.join(', ');
+  state.tasks.push({ id: uid(), title: done, at: null, status: 'done', prompted: true, doneAt: Date.now() });
+  return 'Still open: ' + t.title + '.';
+}
+
+function splitPair(t, query) {
+  const note = (t.title.match(/\s*\([^)]*\)\s*$/) || [''])[0];
+  const halves = t.title.slice(0, t.title.length - note.length).split(/\s+and\s+/i);
+  const q = words(query);
+  if (halves.length !== 2 || halves.some(h => words(h).length < 2) || !q.length) return null;
+  const inHalf = halves.map(h => q.every(w => words(h).includes(w)));
+  if (inHalf[0] === inHalf[1]) return null;
+  const i = inHalf[0] ? 0 : 1;
+  const done = cleanTitle(halves[i]);
+  t.title = cleanTitle(halves[1 - i]) + note;
+  state.tasks.push({ id: uid(), title: done, at: null, status: 'done', prompted: true, doneAt: Date.now() });
+  return 'Done: ' + done + '. Still open: ' + t.title + '.';
+}
+
+function finishOne(t, query, status, tag) {
+  state.lastTouchedId = t.id;
+  if (status === 'done') {
+    const rest = splitList(t, query) || splitPair(t, query);
+    if (rest) return { tag, reply: rest };
+  }
+  applyStatus(t, status);
+  return { tag };
+}
+
 function setStatus(query, status, tag) {
   query = (query || '').trim();
   const open = openTasks();
@@ -289,7 +331,7 @@ function setStatus(query, status, tag) {
     return { tag: '', reply: 'Which one? Send its name.' };
   }
   let found = matches(query, open);
-  if (found.length === 1) { applyStatus(found[0], status); return { tag }; }
+  if (found.length === 1) return finishOne(found[0], query, status, tag);
   // "Gourami, Power Learning done": try each name on its own.
   const parts = splitNames(query);
   if (!found.length && parts.length > 1) {
@@ -308,8 +350,15 @@ function setStatus(query, status, tag) {
 }
 
 function snoozeUntil(date) {
-  const t = currentTask();
-  if (!t) return { tag: '', reply: 'Nothing to snooze. That works right after a reminder.' };
+  const t = currentTask() || openTasks().find(x => x.id === state.lastTouchedId);
+  if (!t) {
+    state.ask = { when: date.toISOString() };
+    return { tag: '', reply: 'Which one? Send its name.' };
+  }
+  return remindAt(t, date);
+}
+
+function remindAt(t, date) {
   t.at = date.toISOString();
   t.prompted = false;
   t.followedUp = false;
@@ -550,9 +599,67 @@ function partDone(line) {
   return { tag: 'Done', reply: 'Done: ' + doneTitle + '. Still open: ' + t.title + '.' };
 }
 
+function logDone(text) {
+  if (matches(text, state.tasks).some(t => t.status === 'done')) return { tag: '', reply: 'Already done.' };
+  state.tasks.push({ id: uid(), title: cleanTitle(text), at: null, status: 'done', prompted: true, doneAt: Date.now() });
+  return { tag: 'Done', reply: 'It was not on your list, so I added it to Done.' };
+}
+
+function reopen(t) {
+  t.status = 'todo';
+  delete t.doneAt;
+  state.lastTouchedId = t.id;
+  return { tag: 'Reopened' };
+}
+
+function undo() {
+  if (!state.undo) return { tag: '', reply: 'Nothing to undo.' };
+  state.tasks = JSON.parse(state.undo);
+  return { tag: 'Undone' };
+}
+
+// Corrections, changes and other phrasings that are not new tasks. Returns null if none fit.
+function other(line) {
+  let m;
+  if (/^(undo|undo that|revert)$/i.test(line)) return undo();
+  if ((m = line.match(/^(?:reopen|re-open|unmark|not done)\s*:?\s+(.+)$/i))) {
+    const found = matches(m[1], state.tasks.filter(t => t.status === 'done'));
+    if (found.length === 1) return reopen(found[0]);
+  }
+  if ((m = line.match(/^(?:all|everything)(?:\s+(?:is|are))?\s+done(?:\s+(?:except|but)\s+(.+))?$/i))) {
+    const skip = m[1] ? matches(m[1], openTasks()) : [];
+    if (m[1] && !skip.length) return { tag: '', reply: 'Which one should stay open? Send its full name.' };
+    const list = openTasks().filter(t => !skip.includes(t));
+    if (!list.length) return { tag: '', reply: 'Nothing open.' };
+    state.ask = { status: 'done', tag: 'Done', ids: list.map(t => t.id) };
+    return { tag: '', reply: 'Mark ' + list.length + ' done?\n' + list.map(t => '- ' + t.title).join('\n') + '\nSay yes.' };
+  }
+  if ((m = line.match(/^(?:move|change|shift|reschedule|postpone|push|remind me (?:about|of|for))\s+(.+)$/i))) {
+    const p = parseWhen(m[1]);
+    const name = p.rest.replace(/\s+/g, ' ').trim().replace(/(\s+(to|till|until|at|on|by|for))+$/i, '');
+    const found = p.when ? matches(name, openTasks()) : [];
+    if (found.length === 1) return remindAt(found[0], p.when);
+  }
+  if ((m = line.match(/^(?:not required|not needed|skip|cancel(?:led)?)(?:\s+today)?\s*:?\s+(.+)$/i)) && matches(m[1], openTasks()).length)
+    return setStatus(m[1], 'done', 'Cancelled');
+  if ((m = line.match(/^(.+?)\s+(?:(?:is|got|are)\s+)?over$/i)) && matches(m[1], openTasks()).length)
+    return setStatus(m[1], 'done', 'Done');
+  // "I have published the 8ish ads"
+  if ((m = line.match(new RegExp('^(?:i|we)(?:[\'’]ve| have)?\\s+(?:just\\s+|already\\s+)?' + FINISHED + '\\s+(?:the\\s+)?(.+)$', 'i'))))
+    return matches(m[1], openTasks()).length ? setStatus(m[1], 'done', 'Done') : logDone(m[1]);
+  // "Report done public"
+  if (!/^(need|remind|get|make sure|have to|want|ensure|to)\b/i.test(line) &&
+      (m = line.match(/^(.+?)\s+(?:done|completed|finished)\s+(?!(?:for|by|at|on|today|tomorrow)\b)(.+)$/i)) &&
+      matches(m[1] + ' ' + m[2], openTasks()).length === 1)
+    return setStatus(m[1] + ' ' + m[2], 'done', 'Done');
+  return null;
+}
+
 // ---------- One line of user input -> { tag, reply } ----------
 function handleLine(raw) {
   let line = raw.replace(/^\s*[-•*]\s+/, '').replace(/[\s.!,;✅✔️👍]+$/u, '').trim();
+  line = line.replace(/\b(compelted|complted|compleated|completd|complet|dnoe|doen|donee+)\b/gi, 'done')
+    .replace(/\b(ho\s?ga?ya|ho\s?gya)\b/gi, 'done');
   // "Yes the due one is done" means "the due one is done".
   if (!ACK.has(squash(line))) line = line.replace(/^(?:(?:yes+|yeah|yep|ok(?:ay)?|also|and|so)\b[\s,]+)+/i, '');
   const lower = line.toLowerCase();
@@ -583,6 +690,9 @@ function handleLine(raw) {
 
   if (/^(all )?(done|finished|completed) (for today|today|today only)$/i.test(line)) return clearToday();
 
+  const extra = other(line);
+  if (extra) return extra;
+
   const when = timeOnlyLine(line);
   if (when) return setTime(when);
 
@@ -595,7 +705,13 @@ function handleLine(raw) {
 
   // Still open: "X isn't launched yet", "X not done".
   if (/(\bnot|n['’]t)\s+(yet\s+)?(done|finished|completed?|launched|live|ready|sent|published)\b/i.test(line) || /(\bnot|n['’]t)\b.*\byet$/i.test(line))
-    return { tag: 'Still open' };
+  {
+    const subject = line.split(/\s+(?:is\s+|are\s+|has\s+|have\s+|was\s+)?(?:not\b|isn['’]t\b|aren['’]t\b|hasn['’]t\b|haven['’]t\b)/i)[0];
+    const open = matches(subject, openTasks());
+    if (open.length === 1) state.lastTouchedId = open[0].id;
+    const done = open.length ? [] : matches(subject, state.tasks.filter(t => t.status === 'done'));
+    return done.length === 1 ? reopen(done[0]) : { tag: 'Still open' };
+  }
 
   // In progress.
   if ((m = line.match(/^(.+?)\s+(?:(?:is|are)\s+)?(?:still\s+)?(in progress|in process|in (?:the )?making|ongoing|being done|started)$/i)))
@@ -632,14 +748,15 @@ function handleLine(raw) {
   if (!/^(need|remind|get|make sure|have to|want|ensure|to)\b/i.test(line) &&
       (m = line.match(new RegExp('^(.+?)\\s+(?:(?:is|are|has been|have been|was|were|got)\\s+)?(?:(?:also|now|all)\\s+)?' + FINISHED + '(?:\\s+(?:today|now|also|too))*$', 'i')))) {
     if (matches(m[1], openTasks()).length) return setStatus(m[1], 'done', 'Done');
-    return { tag: 'Noted', reply: 'Nothing open matches that, so nothing was added.' };
+    return logDone(line);
   }
   if ((m = line.match(new RegExp('^(.+?)\\s+(?:(?:is|are)\\s+)?(?:still\\s+)?' + LEFT + '$', 'i'))) && matches(m[1], openTasks()).length)
     return { tag: 'Still open' };
   if ((m = line.match(/^(delete|remove)\s+(.+)$/i))) return deleteTask(m[2]);
 
   // Names sent after "Which one?" or a question about done
-  if (ask && !ask.ids && (matches(line, openTasks()).length || severalNamed(line, openTasks()).length))
+  if (ask && ask.when && matches(line, openTasks()).length === 1) return remindAt(matches(line, openTasks())[0], new Date(ask.when));
+  if (ask && !ask.ids && !ask.when && (matches(line, openTasks()).length || severalNamed(line, openTasks()).length))
     return setStatus(line, ask.status, ask.tag);
 
   // Questions and chat are not tasks.
@@ -703,11 +820,17 @@ function handleText(raw) {
   const userMsg = addMsg('user', lines.join('\n'));
   const tags = [];
   const replies = [];
-  for (const line of lines) {
+  const parts = lines.flatMap(l => {
+    const segs = l.split(/\s*[,;]\s*/);
+    return segs.length > 1 && segs.every(x => /\b(done|completed|finished)$/i.test(x)) ? segs : [l];
+  });
+  const before = JSON.stringify(state.tasks);
+  for (const line of parts) {
     const r = handleLine(line);
     if (r.tag) tags.push(r.tag);
     if (r.reply) replies.push(r.reply);
   }
+  if (JSON.stringify(state.tasks) !== before) state.undo = before;
   userMsg.tag = summarize(tags);
   save();
   for (const r of replies) addMsg('bot', r);
