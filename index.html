@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tasks">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Tasks</title>
+<style>
+:root { --bg:#f5f5f7; --card:#fff; --text:#1d1d1f; --muted:#6e6e73; --accent:#0a84ff; --line:#d2d2d7; }
+* { box-sizing: border-box; }
+body { margin:0; font-family:-apple-system, system-ui, sans-serif; background:var(--bg); color:var(--text);
+  padding: 0 0 calc(70px + env(safe-area-inset-bottom)); }
+header { padding: calc(14px + env(safe-area-inset-top)) 16px 6px; font-size:24px; font-weight:700; }
+main { padding: 0 14px; }
+.view { display:none; }
+.view.active { display:block; }
+nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--card);
+  border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+nav button { flex:1; padding:12px 0; border:0; background:none; font-size:15px; color:var(--muted); }
+nav button.active { color:var(--accent); font-weight:600; }
+.card { background:var(--card); border-radius:12px; padding:12px; margin:8px 0; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+.row { display:flex; gap:8px; align-items:center; }
+.section-title { font-size:15px; font-weight:600; margin:16px 4px 4px; }
+input[type=text], input[type=datetime-local], input[type=time] { width:100%; padding:10px; border:1px solid var(--line);
+  border-radius:10px; font-size:16px; background:#fff; }
+button.primary { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:11px 14px; font-size:16px; width:100%; }
+button.ghost, label.ghost { background:#e9e9ee; border:0; border-radius:8px; padding:7px 11px; font-size:14px; color:var(--text); }
+button.danger { background:none; color:#ff3b30; border:0; font-size:14px; padding:4px; }
+.muted { color:var(--muted); font-size:13px; }
+.task-title { font-weight:600; font-size:16px; }
+.board { display:grid; grid-template-columns:1fr; gap:4px; }
+@media (min-width:700px) { .board { grid-template-columns:repeat(3,1fr); } }
+.col h3 { margin:2px 0 8px; font-size:16px; }
+.card-actions { display:flex; justify-content:space-between; margin-top:8px; gap:6px; }
+.hidden { display:none; }
+</style>
+</head>
+<body>
+<header>Tasks</header>
+<main>
+
+  <!-- TODAY -->
+  <section id="view-today" class="view active">
+    <div class="card">
+      <div class="muted">Daily check-in reminder</div>
+      <div class="row" style="margin-top:8px">
+        <input type="time" id="dailyTime" style="flex:1" aria-label="Daily check-in time">
+        <label class="row" style="white-space:nowrap"><input type="checkbox" id="dailyOn"> On</label>
+      </div>
+    </div>
+
+    <div class="section-title">Open tasks</div>
+    <div id="todayList"></div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="muted" id="notifStatus">Checking notifications…</div>
+      <button class="primary" id="enableBtn" style="margin-top:10px">Enable notifications</button>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <button class="ghost" id="exportBtn">Export backup</button>
+        <label class="ghost">Import backup<input type="file" id="importFile" accept="application/json" class="hidden"></label>
+      </div>
+      <div class="muted" style="margin-top:8px">Tasks are stored on this iPhone. Export a backup before removing the Home Screen icon.</div>
+    </div>
+  </section>
+
+  <!-- TASKS -->
+  <section id="view-tasks" class="view">
+    <div class="card">
+      <input type="text" id="newTitle" placeholder="New task" aria-label="Task title">
+      <div style="margin-top:8px">
+        <input type="datetime-local" id="newAt" aria-label="Reminder time (optional)">
+      </div>
+      <div style="margin-top:10px">
+        <button class="primary" id="addBtn">Add task</button>
+      </div>
+    </div>
+    <div id="allList"></div>
+  </section>
+
+  <!-- BOARD -->
+  <section id="view-board" class="view">
+    <div class="board" id="board"></div>
+  </section>
+
+</main>
+
+<nav>
+  <button class="active" data-view="today">Today</button>
+  <button data-view="tasks">Tasks</button>
+  <button data-view="board">Board</button>
+</nav>
+
+<script src="config.js"></script>
+<script>
+const KEY = 'reminder-app-v1';
+const STATUSES = [['todo', 'To do'], ['doing', 'Doing'], ['done', 'Done']];
+let state = loadState();
+let syncTimer = null;
+
+function loadState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && Array.isArray(s.tasks)) return s;
+  } catch (e) {}
+  return { tasks: [], daily: { time: '07:00', on: false } };
+}
+
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(state));
+  render();
+  scheduleSync();
+}
+
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const byTime = (a, b) => (a.at || '9999') < (b.at || '9999') ? -1 : (a.at || '9999') > (b.at || '9999') ? 1 : 0;
+const statusLabel = s => (STATUSES.find(x => x[0] === s) || [])[1] || s;
+
+function fmt(iso) {
+  return iso ? new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'No reminder';
+}
+
+function taskRow(t, withDelete) {
+  return `<div class="card">
+    <div class="task-title">${esc(t.title)}</div>
+    <div class="muted">⏰ ${fmt(t.at)} · ${statusLabel(t.status)}</div>
+    ${withDelete ? `<div style="text-align:right"><button class="danger" onclick="removeTask('${t.id}')">Delete</button></div>` : ''}
+  </div>`;
+}
+
+function cardHtml(t) {
+  const i = STATUSES.findIndex(s => s[0] === t.status);
+  return `<div class="card">
+    <div class="task-title">${esc(t.title)}</div>
+    <div class="muted">⏰ ${fmt(t.at)}</div>
+    <div class="card-actions">
+      <button class="ghost" onclick="move('${t.id}', -1)" ${i === 0 ? 'disabled' : ''}>◀ Back</button>
+      <button class="danger" onclick="removeTask('${t.id}')">Delete</button>
+      <button class="ghost" onclick="move('${t.id}', 1)" ${i === STATUSES.length - 1 ? 'disabled' : ''}>Next ▶</button>
+    </div>
+  </div>`;
+}
+
+function render() {
+  const open = state.tasks.filter(t => t.status !== 'done').sort(byTime);
+  document.getElementById('todayList').innerHTML = open.length
+    ? open.map(t => taskRow(t, false)).join('') : '<div class="muted">No open tasks.</div>';
+  document.getElementById('allList').innerHTML = state.tasks.length
+    ? state.tasks.slice().sort(byTime).map(t => taskRow(t, true)).join('') : '<div class="muted">No tasks yet.</div>';
+  document.getElementById('board').innerHTML = STATUSES.map(([s, label]) => {
+    const items = state.tasks.filter(t => t.status === s).sort(byTime);
+    return `<div class="col"><h3>${label} <span class="muted">(${items.length})</span></h3>
+      ${items.map(cardHtml).join('') || '<div class="muted">Nothing here.</div>'}</div>`;
+  }).join('');
+  document.getElementById('dailyTime').value = state.daily.time;
+  document.getElementById('dailyOn').checked = !!state.daily.on;
+}
+
+function addTask() {
+  const title = document.getElementById('newTitle').value.trim();
+  if (!title) return;
+  const local = document.getElementById('newAt').value;
+  state.tasks.push({ id: uid(), title, at: local ? new Date(local).toISOString() : null, status: 'todo' });
+  document.getElementById('newTitle').value = '';
+  document.getElementById('newAt').value = '';
+  save();
+}
+
+function move(id, dir) {
+  const t = state.tasks.find(x => x.id === id);
+  if (!t) return;
+  const i = STATUSES.findIndex(s => s[0] === t.status) + dir;
+  if (i < 0 || i >= STATUSES.length) return;
+  t.status = STATUSES[i][0];
+  save();
+}
+
+function removeTask(id) {
+  if (!confirm('Delete this task?')) return;
+  state.tasks = state.tasks.filter(t => t.id !== id);
+  save();
+}
+
+// ---- Sync reminders to the server (for push notifications) ----
+function scheduleSync() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncNow, 500);
+}
+
+async function currentSubscription() {
+  if (!('serviceWorker' in navigator)) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+async function syncNow() {
+  const sub = await currentSubscription();
+  if (!sub) return;
+  const body = {
+    subscription: sub.toJSON(),
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    daily: state.daily.on ? { time: state.daily.time } : null,
+    reminders: state.tasks
+      .filter(t => t.status !== 'done' && t.at)
+      .map(t => ({ id: t.id, title: t.title, at: t.at }))
+  };
+  try {
+    await fetch(CONFIG.API_BASE + '/subscribe', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+    });
+  } catch (e) { console.warn('Sync failed', e); }
+}
+
+function b64ToBytes(b64) {
+  const s = (b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+}
+
+async function refreshStatus() {
+  const el = document.getElementById('notifStatus');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    el.textContent = 'Notifications need iOS 16.4 or later, and the app opened from its Home Screen icon.';
+    return;
+  }
+  const sub = await currentSubscription();
+  el.textContent = (Notification.permission === 'granted' && sub) ? 'Notifications on.' : 'Notifications are off. Tap Enable.';
+}
+
+async function enableNotifications() {
+  const el = document.getElementById('notifStatus');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    el.textContent = 'Open this from the Home Screen icon on iOS 16.4 or later.';
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') {
+    el.textContent = 'Permission not granted. Remove the Home Screen icon and add it again to be asked.';
+    return;
+  }
+  const reg = await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: b64ToBytes(CONFIG.VAPID_PUBLIC_KEY)
+    });
+  }
+  await syncNow();
+  el.textContent = 'Notifications on.';
+}
+
+// ---- Wiring ----
+document.getElementById('addBtn').addEventListener('click', addTask);
+document.getElementById('enableBtn').addEventListener('click', enableNotifications);
+document.getElementById('dailyTime').addEventListener('change', e => {
+  state.daily.time = e.target.value || '07:00'; save();
+});
+document.getElementById('dailyOn').addEventListener('change', e => {
+  state.daily.on = e.target.checked; save();
+});
+document.getElementById('exportBtn').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'tasks-backup.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+});
+document.getElementById('importFile').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data.tasks)) throw new Error('bad backup');
+    state = data;
+    save();
+    alert('Imported ' + data.tasks.length + ' tasks.');
+  } catch (err) {
+    alert('That file is not a valid backup.');
+  }
+  e.target.value = '';
+});
+document.querySelectorAll('nav button').forEach(btn => btn.addEventListener('click', () => {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + btn.dataset.view));
+}));
+
+render();
+refreshStatus();
+syncNow();
+</script>
+</body>
+</html>

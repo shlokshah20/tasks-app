@@ -1,0 +1,9 @@
+{
+  "name": "Tasks",
+  "short_name": "Tasks",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f5f7",
+  "theme_color": "#f5f5f7"
+}
