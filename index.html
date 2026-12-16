@@ -9,57 +9,83 @@
 <link rel="manifest" href="manifest.webmanifest">
 <title>Tasks</title>
 <style>
-:root { --bg:#fff; --card:#fff; --text:#111; --muted:#6b6b6b; --ink:#111; --line:#e5e5e5; --soft:#f2f2f4; --danger:#b42318;
-  --serif: ui-serif, "New York", Georgia, "Times New Roman", serif; --navh: 56px; }
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body { margin:0; min-height:100dvh; font-family:-apple-system, system-ui, sans-serif; font-size:16px; background:var(--bg); color:var(--text);
-  -webkit-tap-highlight-color: transparent; }
-button { touch-action: manipulation; font-family: inherit; }
-header { padding: calc(16px + env(safe-area-inset-top)) 20px 8px; font-family: var(--serif); font-size:30px; font-weight:500; letter-spacing:-0.02em; }
-main { padding: 0 14px calc(var(--navh) + 90px + env(safe-area-inset-bottom)); }
+:root {
+  color-scheme: dark;
+  --bg:#0c0d11; --text:#f2f2f5; --muted:#9ca0aa;
+  --glass:rgba(255,255,255,.06); --glass-strong:rgba(255,255,255,.12); --edge:rgba(255,255,255,.11);
+  --accent:#c9b8ff; --accent-ink:#17122a; --danger:#ff8f86;
+  --serif: ui-serif, "New York", Georgia, "Times New Roman", serif;
+  --navh:64px; --composer-h:60px;
+}
+* { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; min-height:100dvh; font-family:-apple-system, system-ui, sans-serif; font-size:16px; color:var(--text);
+  background:
+    radial-gradient(900px 520px at 15% -10%, rgba(201,184,255,.16), transparent 60%),
+    radial-gradient(700px 480px at 110% 105%, rgba(120,190,255,.12), transparent 55%),
+    var(--bg);
+  background-attachment: fixed; -webkit-tap-highlight-color:transparent; }
+button { touch-action:manipulation; font-family:inherit; }
+header { padding:calc(18px + env(safe-area-inset-top)) 22px 10px; font-family:var(--serif); font-size:30px; font-weight:500; letter-spacing:-0.02em; }
+main { padding:0 14px calc(var(--navh) + var(--composer-h) + 70px + env(safe-area-inset-bottom)); }
 .view { display:none; }
 .view.active { display:block; }
-nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#fff; border-top:1px solid var(--line);
-  padding-bottom:env(safe-area-inset-bottom); height:calc(var(--navh) + env(safe-area-inset-bottom)); }
-nav button { flex:1; min-height:44px; border:0; background:none; font-size:14px; color:var(--muted); padding:8px 0 4px; }
-nav button.active { color:var(--ink); font-weight:600; }
+
+/* Floating glass tab bar */
+nav { position:fixed; left:12px; right:12px; bottom:calc(10px + env(safe-area-inset-bottom)); height:var(--navh);
+  display:flex; gap:4px; padding:6px; border-radius:24px; background:rgba(22,23,30,.72); border:1px solid var(--edge);
+  -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%); }
+nav button { flex:1; min-height:52px; border:0; border-radius:18px; background:none; font-size:14px; color:var(--muted); }
+nav button.active { color:var(--text); background:var(--glass-strong); font-weight:600; }
 
 /* Chat */
-#messages { display:flex; flex-direction:column; gap:6px; min-height:60vh; padding-top:6px; }
-.msg { max-width:82%; padding:9px 14px; border-radius:18px; font-size:16px; line-height:1.35; word-wrap:break-word; }
-.msg.user { align-self:flex-end; background:var(--ink); color:#fff; border-bottom-right-radius:4px; }
-.msg.bot { align-self:flex-start; background:var(--soft); color:var(--text); border-bottom-left-radius:4px; }
-.tag { font-size:13px; color:var(--muted); align-self:flex-end; margin:0 6px 6px 0; }
-.composer { position:fixed; left:0; right:0; bottom:calc(var(--navh) + env(safe-area-inset-bottom)); background:#fff;
-  border-top:1px solid var(--line); padding:8px 12px; display:flex; gap:8px; }
-.composer textarea { flex:1; min-height:44px; line-height:1.3; padding:10px 14px; border:1px solid var(--line); border-radius:18px; font-size:16px; font-family:inherit; background:#fff; resize:none; max-height:120px; }
-.composer button { border:0; border-radius:999px; background:var(--ink); color:#fff; min-height:44px; min-width:64px; padding:0 16px; font-size:16px; }
+#messages { display:flex; flex-direction:column; gap:8px; min-height:60vh; padding-top:8px; }
+.msg { max-width:80%; padding:10px 15px; border-radius:20px; font-size:16px; line-height:1.35; word-wrap:break-word; }
+.msg.user { align-self:flex-end; background:var(--accent); color:var(--accent-ink); border-bottom-right-radius:6px; }
+.msg.bot { align-self:flex-start; background:var(--glass); border:1px solid var(--edge); color:var(--text); border-bottom-left-radius:6px;
+  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); }
+.tag { font-size:13px; color:var(--muted); align-self:flex-end; margin:0 8px 4px 0; }
 
-/* Lists and cards */
-.card { background:var(--card); border-radius:16px; padding:14px 16px; margin:10px 0; border:1px solid var(--line); }
+/* Composer as a floating glass pill */
+.composer { position:fixed; left:12px; right:12px; bottom:calc(var(--navh) + 18px + env(safe-area-inset-bottom)); min-height:var(--composer-h);
+  display:flex; align-items:flex-end; gap:8px; padding:8px; border-radius:30px; background:rgba(22,23,30,.78); border:1px solid var(--edge);
+  -webkit-backdrop-filter:blur(22px); backdrop-filter:blur(22px); }
+.composer textarea { flex:1; min-height:44px; max-height:120px; resize:none; border:0; outline:none; background:transparent; color:var(--text);
+  padding:11px 12px; font-size:16px; line-height:1.3; font-family:inherit; }
+.composer textarea::placeholder { color:var(--muted); }
+.composer button { border:0; border-radius:999px; background:var(--accent); color:var(--accent-ink); min-height:44px; min-width:64px; padding:0 18px; font-size:16px; font-weight:600; }
+
+/* Cards and forms */
+.card { background:var(--glass); border:1px solid var(--edge); border-radius:20px; padding:14px 16px; margin:10px 0;
+  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); }
 .row { display:flex; gap:8px; align-items:center; }
-.section-title { font-family: var(--serif); font-size:20px; font-weight:500; margin:22px 4px 4px; }
-input[type=text], input[type=datetime-local], input[type=time] { width:100%; padding:11px 12px; border:1px solid var(--line);
-  border-radius:12px; font-size:16px; background:#fff; }
-button.primary { background:var(--ink); color:#fff; border:0; border-radius:999px; min-height:48px; padding:12px 18px; font-size:16px; width:100%; }
-button.ghost, label.ghost { display:inline-flex; align-items:center; justify-content:center; min-height:44px; background:var(--soft); border:0; border-radius:999px; padding:10px 16px; font-size:15px; color:var(--text); cursor:pointer; }
-button.ghost:disabled { opacity:.4; cursor:default; }
+input[type=text], input[type=datetime-local], input[type=time] { width:100%; padding:12px 14px; border:1px solid var(--edge); border-radius:14px;
+  font-size:16px; background:rgba(255,255,255,.05); color:var(--text); font-family:inherit; }
+input:focus, textarea:focus { border-color:rgba(201,184,255,.7); outline:none; }
+button.primary { background:var(--accent); color:var(--accent-ink); border:0; border-radius:999px; min-height:48px; padding:12px 18px; font-size:16px; font-weight:600; width:100%; }
+button.ghost, label.ghost { display:inline-flex; align-items:center; justify-content:center; min-height:44px; background:var(--glass-strong); border:0; border-radius:999px;
+  padding:10px 16px; font-size:15px; color:var(--text); cursor:pointer; }
+button.ghost:disabled { opacity:.35; cursor:default; }
 button.danger { min-height:44px; min-width:44px; background:none; color:var(--danger); border:0; font-size:15px; padding:10px 12px; }
 .muted { color:var(--muted); font-size:14px; }
 .task-title { font-weight:600; font-size:16px; }
-.board { display:grid; grid-template-columns:1fr; gap:4px; }
-@media (min-width:700px) { .board { grid-template-columns:repeat(3,1fr); } }
-.col h3 { margin:2px 0 8px; font-family: var(--serif); font-weight:500; font-size:18px; }
-.card-actions { display:flex; justify-content:space-between; margin-top:8px; gap:6px; }
 .hidden { display:none; }
 
-/* Keyboard and reduced motion */
-button:focus-visible, label:focus-within, input:focus-visible, textarea:focus-visible {
-  outline: 2px solid var(--ink); outline-offset: 2px; }
-input:focus, textarea:focus { border-color: var(--ink); outline: none; }
+/* Board: tinted status columns */
+.board { display:grid; grid-template-columns:1fr; gap:12px; }
+@media (min-width:700px) { .board { grid-template-columns:repeat(3,1fr); } }
+.col { border-radius:22px; padding:14px 12px 8px; border:1px solid var(--edge); min-height:120px; }
+.col-todo  { background:rgba(150,160,190,.09); }
+.col-doing { background:rgba(120,170,255,.12); }
+.col-done  { background:rgba(120,220,180,.10); }
+.col h3 { margin:2px 4px 10px; font-family:var(--serif); font-weight:500; font-size:19px; }
+.col .card { margin:8px 0; background:rgba(12,13,17,.45); }
+.card-actions { display:flex; justify-content:space-between; margin-top:8px; gap:6px; }
+
+/* Focus and motion */
+button:focus-visible, label:focus-within, input:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  *, *::before, *::after { transition:none !important; animation:none !important; scroll-behavior:auto !important; }
 }
 </style>
 </head>
@@ -71,7 +97,7 @@ input:focus, textarea:focus { border-color: var(--ink); outline: none; }
   <section id="view-chat" class="view active">
     <div id="messages" role="log" aria-live="polite" aria-label="Conversation"></div>
     <form class="composer" id="chatForm" autocomplete="off">
-      <textarea id="chatInput" rows="1" placeholder="Type a task, e.g. Call Sam at 3pm" aria-label="Message"></textarea>
+      <textarea id="chatInput" rows="1" placeholder="Add a task or reply" aria-label="Message"></textarea>
       <button type="submit">Send</button>
     </form>
   </section>
@@ -418,7 +444,7 @@ function render() {
     ? state.tasks.slice().sort(byTime).map(taskRow).join('') : '<div class="muted">No tasks yet.</div>';
   document.getElementById('board').innerHTML = STATUSES.map(([s, label]) => {
     const items = state.tasks.filter(t => t.status === s).sort(byTime);
-    return `<div class="col"><h3>${label} <span class="muted">(${items.length})</span></h3>
+    return `<div class="col col-${s}"><h3>${label} <span class="muted">(${items.length})</span></h3>
       ${items.map(cardHtml).join('') || '<div class="muted">Nothing here.</div>'}</div>`;
   }).join('');
   document.getElementById('dailyTime').value = state.daily.time;
