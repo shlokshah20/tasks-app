@@ -240,11 +240,22 @@ const STOP = new Set(['the', 'a', 'an', 'for', 'of', 'and', 'to', 'is', 'are', '
 const words = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ')
   .filter(w => w && !STOP.has(w)).map(w => w.length > 3 ? w.replace(/s$/, '') : w);
 
+const nameKey = s => words(s).filter(w => w !== 'daily').join(' ');
+const splitNames = s => s.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
+
+// The open tasks named by "A and B", when every part is one of them.
+function severalNamed(text, list) {
+  const parts = splitNames(text);
+  if (parts.length < 2 || list.some(t => nameKey(t.title) === nameKey(text))) return [];
+  const each = parts.map(p => matches(p, list));
+  return each.every(f => f.length === 1) ? [...new Set(each.map(f => f[0]))] : [];
+}
+
 // All tasks in `list` that the query could mean. An exact name wins over a partial one.
 function matches(query, list) {
   const q = words(query);
   if (!q.length) return [];
-  const exact = list.filter(t => words(t.title).join(' ') === q.join(' '));
+  const exact = list.filter(t => nameKey(t.title) === nameKey(query));
   if (exact.length) return exact;
   return list.filter(t => {
     const title = words(t.title);
@@ -280,7 +291,7 @@ function setStatus(query, status, tag) {
   let found = matches(query, open);
   if (found.length === 1) { applyStatus(found[0], status); return { tag }; }
   // "Gourami, Power Learning done": try each name on its own.
-  const parts = query.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
+  const parts = splitNames(query);
   if (!found.length && parts.length > 1) {
     const each = parts.map(p => matches(p, open));
     if (each.every(f => f.length === 1)) {
@@ -458,15 +469,19 @@ function cleanTitle(s) {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+// Names of tasks already listed: offer to tick them off.
+function confirmDone(list) {
+  state.ask = { status: 'done', tag: 'Done', ids: list.map(t => t.id) };
+  return { tag: '', reply: 'Already on your list: ' + list.map(t => t.title).join(', ') + '. Mark done? Say yes.' };
+}
+
 function addTask(text) {
   const { when, rest } = parseWhen(text);
   const title = cleanTitle(rest);
   if (!title || /^remind( me)?$/i.test(title)) return { tag: '', reply: 'What should I call it?' };
-  // "WOC orders" is the same task as "WOC orders (daily)".
-  const key = x => words(x).filter(w => w !== 'daily').join(' ');
-  const same = openTasks().find(t => key(t.title) === key(title));
+  const same = openTasks().find(t => nameKey(t.title) === nameKey(title));
   if (same) {
-    if (!when) return { tag: '', reply: 'Already on your list.' };
+    if (!when) return confirmDone([same]);
     same.at = when.toISOString();
     same.prompted = false;
     same.followedUp = false;
@@ -487,6 +502,10 @@ function handleLine(raw) {
   state.ask = null;
   let m;
 
+  if (ask && ask.ids && /^(yes|yep|yeah|yes done|done|sure|ok|okay|mark (it |them )?(as )?done)$/i.test(line)) {
+    openTasks().filter(t => ask.ids.includes(t.id)).forEach(t => applyStatus(t, ask.status));
+    return { tag: ask.tag };
+  }
   if (!line) return { tag: /[👍✅✔]/u.test(raw) ? 'Noted' : '' };
   if ((m = line.match(/^(?:add|new task|task)\s*:?\s+(.+)$/i))) return addTask(m[1]);
   if (/^(help|\?)$/.test(lower)) return { tag: '', reply: HELP };
@@ -523,7 +542,18 @@ function handleLine(raw) {
   }
 
   // Done: "done X", "done with X", "X done", "X is completed for today".
-  if (/(done|finished|completed)\?$/i.test(line)) return { tag: '', reply: listOpen() };
+  if (/\?$/.test(line) && /\b(done|finished|completed|marked|ticked)\b/i.test(line)) {
+    const about = line.replace(/\?$/, '').replace(/\b(is|are|was|were|has|have|been|did|you|it|that|this|them|all|mark|marked|tick|ticked|as|done|finished|completed|off|yet)\b/gi, ' ').trim();
+    const found = about ? matches(about, state.tasks) : [];
+    if (found.length === 1) {
+      const t = found[0];
+      if (t.status === 'done') return { tag: '', reply: 'Yes, ' + t.title + ' is done.' };
+      state.ask = { status: 'done', tag: 'Done', ids: [t.id] };
+      return { tag: '', reply: 'Not yet. Mark ' + t.title + ' done? Say yes.' };
+    }
+    state.ask = { status: 'done', tag: 'Done' };
+    return { tag: '', reply: openTasks().length ? 'Still open:\n' + listOpen() + '\nSend the names to tick off.' : 'Yes, nothing is open.' };
+  }
   if ((m = line.match(/^(done|finished|completed?)\b\s*:?\s*(.*)$/i))) {
     const query = m[2].replace(/^(with|the)\s+/i, '').replace(/\s+(for today|today|now|already)$/i, '');
     if (/^complete$/i.test(m[1]) && query && !matches(query, openTasks()).length) return addTask(line);
@@ -536,14 +566,42 @@ function handleLine(raw) {
   }
   if ((m = line.match(/^(delete|remove)\s+(.+)$/i))) return deleteTask(m[2]);
 
-  // The answer to "Which one?"
-  if (ask && matches(line, openTasks()).length) return setStatus(line, ask.status, ask.tag);
+  // Names sent after "Which one?" or a question about done
+  if (ask && !ask.ids && (matches(line, openTasks()).length || severalNamed(line, openTasks()).length))
+    return setStatus(line, ask.status, ask.tag);
 
   // Questions and chat are not tasks.
   if (/\?$/.test(line) || /^(you|u|why|what|how|did|does|can you|could you|it['’]?s|that['’]?s|this is|i already|i have already|already)\b/i.test(line))
     return { tag: '', reply: 'Not added. To save it as a task, start with "add".' };
 
+  const listed = severalNamed(line, openTasks());
+  if (listed.length) return confirmDone(listed);
   return addTask(line);
+}
+
+// Entries saved by earlier versions that were chat, not tasks. Runs once.
+function repair() {
+  if (state.repaired) return;
+  state.repaired = true;
+  const junk = t => /\bdone for$/i.test(t.title) || /^you have it\b/i.test(t.title);
+  const clean = state.tasks.filter(t => !junk(t));
+  const offer = new Set();
+  const kept = clean.filter(t => {
+    const named = severalNamed(t.title, openTasks().filter(x => x !== t && !junk(x)));
+    named.forEach(x => offer.add(x));
+    return !named.length;
+  });
+  const removed = state.tasks.length - kept.length;
+  state.tasks = kept;
+  if (removed) {
+    let text = 'Removed ' + removed + (removed === 1 ? ' entry that was' : ' entries that were') + ' not a task.';
+    if (offer.size) {
+      state.ask = { status: 'done', tag: 'Done', ids: [...offer].map(t => t.id) };
+      text += ' Mark ' + [...offer].map(t => t.title).join(' and ') + ' done? Say yes.';
+    }
+    state.chat.push({ role: 'bot', text, tag: '' });
+  }
+  localStorage.setItem(KEY, JSON.stringify(state));
 }
 
 // A message can hold several lines, e.g. "WOC orders done" on each line. Each line is handled separately.
@@ -804,6 +862,7 @@ document.querySelectorAll('nav button').forEach(btn => btn.addEventListener('cli
 if (state.chat.length === 0) {
   addMsg('bot', 'Send me a task, like "Call Sam at 3pm". Type help for replies.');
 }
+repair();
 render();
 refreshStatus();
 checkDue();
