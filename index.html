@@ -132,6 +132,11 @@ button:focus-visible, label:focus-within, input:focus-visible, textarea:focus-vi
     </div>
 
     <div class="card">
+      <label class="row" style="min-height:44px"><input type="checkbox" id="aiOn"> Use AI to read messages</label>
+      <div class="muted">Sends your message, recent chat and task names to Cloudflare Workers AI.</div>
+    </div>
+
+    <div class="card">
       <div class="muted" id="notifStatus">Checking notifications…</div>
       <button class="primary" id="enableBtn" style="margin-top:10px">Enable notifications</button>
     </div>
@@ -813,11 +818,121 @@ function repair2() {
   localStorage.setItem(KEY, JSON.stringify(state));
 }
 
-// A message can hold several lines, e.g. "WOC orders done" on each line. Each line is handled separately.
+// ---------- AI reading of messages (Cloudflare Workers AI) ----------
+// The phrase rules above stay as the fallback when the AI cannot be reached.
+const pad = n => String(n).padStart(2, '0');
+const localStamp = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const useAI = () => !!CONFIG.API_BASE && state.ai !== false && typeof fetch === 'function' && navigator.onLine !== false;
+
+// Commands with one fixed meaning do not need the AI.
+function fixedCommand(line) {
+  if (/^(help|\?|list|undo)$/i.test(line) || (state.ask && state.ask.ids && YES.has(squash(line)))) return true;
+  // "ok" or "thanks" needs no AI, unless it answers a question.
+  const last = [...state.chat].reverse().find(m => m.role === 'bot');
+  return ACK.has(squash(line)) && !/\?/.test(last ? last.text : '');
+}
+
+async function askAI(message, history) {
+  const shown = [...openTasks(), ...state.tasks.filter(t => t.status === 'done').slice(-10)].slice(0, 60);
+  const now = new Date();
+  const res = await fetch(CONFIG.API_BASE + '/interpret', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(12000),
+    body: JSON.stringify({
+      message: message.slice(0, 1500),
+      now: now.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + localStamp(now),
+      tasks: shown.map((t, i) => ({ n: i + 1, title: t.title.slice(0, 140), status: t.status, when: t.at ? localStamp(new Date(t.at)) : '' })),
+      chat: history.map(m => ({ role: m.role, text: m.text.slice(0, 300) }))
+    })
+  });
+  if (!res.ok) throw new Error('AI ' + res.status);
+  return { ...(await res.json()), shown };
+}
+
+// Apply the AI's actions, checking each one against the real task list.
+function applyActions({ actions, reply, shown }) {
+  const tags = [];
+  const notes = [];
+  const time = w => {
+    const d = w ? new Date(w) : null;
+    if (!d || isNaN(d)) return null;
+    if (d <= new Date()) { notes.push('That time has passed. Send a new one.'); return null; }
+    return d.toISOString();
+  };
+  // Do not add a "done" copy of a task the same answer is already ticking off.
+  const ticked = actions.filter(a => a.type === 'status' && shown[a.task - 1]).map(a => nameKey(shown[a.task - 1].title));
+  for (const a of actions) {
+    const t = shown[a.task - 1] && state.tasks.find(x => x.id === shown[a.task - 1].id);
+    const title = cleanTitle(String(a.title || '').slice(0, 200));
+    if (a.type === 'add' && title) {
+      if (a.status === 'done' && ticked.includes(nameKey(title))) continue;
+      if (openTasks().some(x => nameKey(x.title) === nameKey(title))) continue;
+      const done = a.status === 'done';
+      const id = uid();
+      const at = done ? null : time(a.when);
+      state.tasks.push({ id, title, at, status: done ? 'done' : 'todo', prompted: done, ...(done ? { doneAt: Date.now() } : {}) });
+      if (!done) state.lastAddedId = id;
+      tags.push(done ? 'Done' : 'Added');
+      if (at) notes.push('Reminder ' + fmt(at) + '.');
+    } else if (!t) {
+      continue;
+    } else if (a.type === 'status' && ['todo', 'doing', 'done'].includes(a.status)) {
+      if (t.status === a.status) continue;
+      applyStatus(t, a.status);
+      if (a.status !== 'done') delete t.doneAt;
+      state.lastTouchedId = t.id;
+      tags.push({ todo: 'Reopened', doing: 'Doing', done: 'Done' }[a.status]);
+    } else if (a.type === 'remind') {
+      const at = time(a.when);
+      if (!at) continue;
+      t.at = at; t.prompted = false; t.followedUp = false;
+      state.lastTouchedId = t.id;
+      tags.push('Updated');
+      notes.push('Reminder ' + fmt(at) + '.');
+    } else if (a.type === 'rename' && title) {
+      t.title = title;
+      state.lastTouchedId = t.id;
+      tags.push('Updated');
+    } else if (a.type === 'delete') {
+      state.tasks = state.tasks.filter(x => x.id !== t.id);
+      tags.push('Deleted');
+    }
+  }
+  return { tags, reply: [reply, ...notes.filter(n => !(reply || '').includes(n))].filter(Boolean).join('\n') };
+}
+
+let queue = Promise.resolve();
+
+// A message can hold several lines, e.g. "WOC orders done" on each line.
 function handleText(raw) {
   const lines = raw.split(/\n+/).map(l => l.trim()).filter(Boolean);
   if (!lines.length) return;
-  const userMsg = addMsg('user', lines.join('\n'));
+  const text = lines.join('\n');
+  if (!useAI() || fixedCommand(text)) return runRules(addMsg('user', text), lines);
+  const history = state.chat.slice(-6);
+  const userMsg = addMsg('user', text);
+  // One at a time, so a quick second message sees the result of the first.
+  queue = queue.then(async () => {
+    let result;
+    try {
+      result = await askAI(text, history);
+    } catch (e) {
+      console.warn('AI unavailable, using rules', e);
+      return runRules(userMsg, lines);
+    }
+    const before = JSON.stringify(state.tasks);
+    const { tags, reply } = applyActions(result);
+    if (JSON.stringify(state.tasks) !== before) state.undo = before;
+    state.ask = null;
+    userMsg.tag = summarize(tags);
+    save();
+    if (reply) addMsg('bot', reply);
+    else if (!tags.length) addMsg('bot', 'Noted.');
+  }).catch(e => console.error(e));
+}
+
+function runRules(userMsg, lines) {
   const tags = [];
   const replies = [];
   const parts = lines.flatMap(l => {
@@ -913,6 +1028,7 @@ function render() {
   }).join('');
   document.getElementById('dailyTime').value = state.daily.time;
   document.getElementById('dailyOn').checked = !!state.daily.on;
+  document.getElementById('aiOn').checked = state.ai !== false;
   renderChat();
 }
 
@@ -1037,6 +1153,9 @@ document.getElementById('addBtn').addEventListener('click', addFromForm);
 document.getElementById('enableBtn').addEventListener('click', enableNotifications);
 document.getElementById('dailyTime').addEventListener('change', e => {
   state.daily.time = e.target.value || '09:00'; save();
+});
+document.getElementById('aiOn').addEventListener('change', e => {
+  state.ai = e.target.checked; save();
 });
 document.getElementById('dailyOn').addEventListener('change', e => {
   state.daily.on = e.target.checked; save();
