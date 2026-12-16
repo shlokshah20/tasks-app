@@ -9,31 +9,45 @@
 <link rel="manifest" href="manifest.webmanifest">
 <title>Tasks</title>
 <style>
-:root { --bg:#fff; --card:#fff; --text:#111; --muted:#6b6b6b; --accent:#111; --line:#e8e8e8; --serif: ui-serif, "New York", Georgia, "Times New Roman", serif; }
+:root { --bg:#fff; --card:#fff; --text:#111; --muted:#6b6b6b; --ink:#1d1d1f; --line:#e8e8e8; --soft:#f3f3f5;
+  --serif: ui-serif, "New York", Georgia, "Times New Roman", serif; --navh: 56px; }
 * { box-sizing: border-box; }
-body { margin:0; font-family:-apple-system, system-ui, sans-serif; background:var(--bg); color:var(--text);
-  padding: 0 0 calc(70px + env(safe-area-inset-bottom)); }
-header { padding: calc(18px + env(safe-area-inset-top)) 20px 8px; font-family: var(--serif); font-size:30px; font-weight:500; letter-spacing:-0.02em; }
-main { padding: 0 14px; }
+body { margin:0; font-family:-apple-system, system-ui, sans-serif; background:var(--bg); color:var(--text); }
+header { padding: calc(16px + env(safe-area-inset-top)) 20px 8px; font-family: var(--serif); font-size:30px; font-weight:500; letter-spacing:-0.02em; }
+main { padding: 0 14px calc(var(--navh) + 90px + env(safe-area-inset-bottom)); }
 .view { display:none; }
 .view.active { display:block; }
-nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--card);
-  border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
-nav button { flex:1; padding:12px 0; border:0; background:none; font-size:15px; color:var(--muted); }
-nav button.active { color:var(--accent); font-weight:600; }
+nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#fff; border-top:1px solid var(--line);
+  padding-bottom:env(safe-area-inset-bottom); height:calc(var(--navh) + env(safe-area-inset-bottom)); }
+nav button { flex:1; border:0; background:none; font-size:14px; color:var(--muted); }
+nav button.active { color:var(--ink); font-weight:600; }
+
+/* Chat */
+#messages { display:flex; flex-direction:column; gap:10px; min-height:60vh; padding-top:6px; }
+.msg { max-width:82%; padding:10px 14px; border-radius:18px; font-size:16px; line-height:1.35; white-space:normal; word-wrap:break-word; }
+.msg.user { align-self:flex-end; background:var(--ink); color:#fff; border-bottom-right-radius:4px; }
+.msg.bot { align-self:flex-start; background:var(--soft); color:var(--text); border-bottom-left-radius:4px; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.chips button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 12px; font-size:14px; color:var(--ink); }
+.composer { position:fixed; left:0; right:0; bottom:calc(var(--navh) + env(safe-area-inset-bottom)); background:#fff;
+  border-top:1px solid var(--line); padding:8px 12px; display:flex; gap:8px; }
+.composer input { flex:1; padding:11px 14px; border:1px solid var(--line); border-radius:999px; font-size:16px; background:#fff; }
+.composer button { border:0; border-radius:999px; background:var(--ink); color:#fff; padding:0 16px; font-size:15px; }
+
+/* Lists and cards */
 .card { background:var(--card); border-radius:16px; padding:14px 16px; margin:10px 0; border:1px solid var(--line); }
 .row { display:flex; gap:8px; align-items:center; }
 .section-title { font-family: var(--serif); font-size:20px; font-weight:500; margin:22px 4px 4px; }
-input[type=text], input[type=datetime-local], input[type=time] { width:100%; padding:10px; border:1px solid var(--line);
-  border-radius:10px; font-size:16px; background:#fff; }
-button.primary { background:#1d1d1f; color:#fff; border:0; border-radius:999px; padding:13px 18px; font-size:16px; width:100%; box-shadow:0 8px 20px rgba(0,0,0,.18); }
-button.ghost, label.ghost { background:#e9e9ee; border:0; border-radius:8px; padding:7px 11px; font-size:14px; color:var(--text); }
-button.danger { background:none; color:#ff3b30; border:0; font-size:14px; padding:4px; }
+input[type=text], input[type=datetime-local], input[type=time] { width:100%; padding:11px 12px; border:1px solid var(--line);
+  border-radius:12px; font-size:16px; background:#fff; }
+button.primary { background:var(--ink); color:#fff; border:0; border-radius:999px; padding:13px 18px; font-size:16px; width:100%; box-shadow:0 8px 20px rgba(0,0,0,.18); }
+button.ghost, label.ghost { background:var(--soft); border:0; border-radius:999px; padding:8px 14px; font-size:14px; color:var(--text); }
+button.danger { background:none; color:#d70015; border:0; font-size:14px; padding:4px; }
 .muted { color:var(--muted); font-size:13px; }
 .task-title { font-weight:600; font-size:16px; }
 .board { display:grid; grid-template-columns:1fr; gap:4px; }
 @media (min-width:700px) { .board { grid-template-columns:repeat(3,1fr); } }
-.col h3 { margin:2px 0 8px; font-size:16px; }
+.col h3 { margin:2px 0 8px; font-family: var(--serif); font-weight:500; font-size:18px; }
 .card-actions { display:flex; justify-content:space-between; margin-top:8px; gap:6px; }
 .hidden { display:none; }
 </style>
@@ -42,31 +56,13 @@ button.danger { background:none; color:#ff3b30; border:0; font-size:14px; paddin
 <header>Tasks</header>
 <main>
 
-  <!-- TODAY -->
-  <section id="view-today" class="view active">
-    <div class="card">
-      <div class="muted">Daily check-in reminder</div>
-      <div class="row" style="margin-top:8px">
-        <input type="time" id="dailyTime" style="flex:1" aria-label="Daily check-in time">
-        <label class="row" style="white-space:nowrap"><input type="checkbox" id="dailyOn"> On</label>
-      </div>
-    </div>
-
-    <div class="section-title">Open tasks</div>
-    <div id="todayList"></div>
-
-    <div class="card" style="margin-top:14px">
-      <div class="muted" id="notifStatus">Checking notifications…</div>
-      <button class="primary" id="enableBtn" style="margin-top:10px">Enable notifications</button>
-    </div>
-
-    <div class="card">
-      <div class="row" style="justify-content:space-between">
-        <button class="ghost" id="exportBtn">Export backup</button>
-        <label class="ghost">Import backup<input type="file" id="importFile" accept="application/json" class="hidden"></label>
-      </div>
-      <div class="muted" style="margin-top:8px">Tasks are stored on this iPhone. Export a backup before removing the Home Screen icon.</div>
-    </div>
+  <!-- CHAT (home) -->
+  <section id="view-chat" class="view active">
+    <div id="messages"></div>
+    <form class="composer" id="chatForm" autocomplete="off">
+      <input type="text" id="chatInput" placeholder="Type a task, e.g. Call Sam at 3pm" aria-label="Message">
+      <button type="submit">Send</button>
+    </form>
   </section>
 
   <!-- TASKS -->
@@ -88,27 +84,61 @@ button.danger { background:none; color:#ff3b30; border:0; font-size:14px; paddin
     <div class="board" id="board"></div>
   </section>
 
+  <!-- SETTINGS -->
+  <section id="view-settings" class="view">
+    <div class="card">
+      <div class="muted">Daily check-in</div>
+      <div class="row" style="margin-top:8px">
+        <input type="time" id="dailyTime" style="flex:1" aria-label="Daily check-in time">
+        <label class="row" style="white-space:nowrap"><input type="checkbox" id="dailyOn"> On</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="muted" id="notifStatus">Checking notifications…</div>
+      <button class="primary" id="enableBtn" style="margin-top:10px">Enable notifications</button>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <button class="ghost" id="exportBtn">Export backup</button>
+        <label class="ghost">Import backup<input type="file" id="importFile" accept="application/json" class="hidden"></label>
+      </div>
+      <div class="muted" style="margin-top:8px">Tasks are stored on this iPhone. Export a backup before removing the Home Screen icon.</div>
+    </div>
+  </section>
+
 </main>
 
 <nav>
-  <button class="active" data-view="today">Today</button>
+  <button class="active" data-view="chat">Chat</button>
   <button data-view="tasks">Tasks</button>
   <button data-view="board">Board</button>
+  <button data-view="settings">Settings</button>
 </nav>
 
 <script src="config.js"></script>
 <script>
 const KEY = 'reminder-app-v1';
 const STATUSES = [['todo', 'To do'], ['doing', 'Doing'], ['done', 'Done']];
+const HELP = "Type a task to add it, e.g. \"Call Sam at 3pm\" or \"Pay rent tomorrow at 9am\".\n" +
+  "• done — tick off the last reminder\n• done call sam — tick off a specific task\n" +
+  "• doing pay rent — mark as in progress\n• later — remind me again in an hour\n" +
+  "• list — show open tasks\n• delete pay rent — remove a task";
+
 let state = loadState();
 let syncTimer = null;
 
 function loadState() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.tasks)) return s;
+    if (s && Array.isArray(s.tasks)) {
+      s.chat = s.chat || [];
+      s.daily = s.daily || { time: '07:00', on: false };
+      return s;
+    }
   } catch (e) {}
-  return { tasks: [], daily: { time: '07:00', on: false } };
+  return { tasks: [], chat: [], daily: { time: '07:00', on: false }, lastPromptId: null, lastDaily: null };
 }
 
 function save() {
@@ -121,16 +151,192 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const byTime = (a, b) => (a.at || '9999') < (b.at || '9999') ? -1 : (a.at || '9999') > (b.at || '9999') ? 1 : 0;
 const statusLabel = s => (STATUSES.find(x => x[0] === s) || [])[1] || s;
+const openTasks = () => state.tasks.filter(t => t.status !== 'done').sort(byTime);
 
 function fmt(iso) {
   return iso ? new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'No reminder';
 }
 
-function taskRow(t, withDelete) {
+// ---------- Chat ----------
+function addMsg(role, text, chips) {
+  state.chat.push({ role, text, chips: chips || [] });
+  state.chat = state.chat.slice(-80);
+  localStorage.setItem(KEY, JSON.stringify(state));
+  renderChat();
+}
+
+function reply(text) { addMsg('bot', text); }
+
+function renderChat() {
+  const box = document.getElementById('messages');
+  box.innerHTML = state.chat.map(m =>
+    `<div class="msg ${m.role}">${esc(m.text).replace(/\n/g, '<br>')}` +
+    (m.chips && m.chips.length ? `<div class="chips">${m.chips.map(c =>
+      `<button onclick="chipAct('${c.act}','${c.id}')">${esc(c.label)}</button>`).join('')}</div>` : '') +
+    `</div>`).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function chipAct(act, id) { handleAct(act, id); }
+
+function handleAct(act, id) {
+  const t = state.tasks.find(x => x.id === id);
+  if (!t) { reply('That task is no longer in your list.'); return; }
+  const label = { done: 'Done', doing: 'Doing', later: 'Later' }[act];
+  addMsg('user', label + ': ' + t.title);
+  if (act === 'done') { t.status = 'done'; t.prompted = true; reply('Marked done ✓ ' + t.title); }
+  else if (act === 'doing') { t.status = 'doing'; reply('Moved to Doing: ' + t.title); }
+  else if (act === 'later') {
+    t.at = new Date(Date.now() + 3600e3).toISOString();
+    t.prompted = false;
+    reply("Okay, I'll remind you again in an hour.");
+  }
+  save();
+}
+
+// Find an open task by text, or the most recent prompted/doing/open task if no text.
+function findOpen(query) {
+  const open = openTasks();
+  if (!query) {
+    return open.find(t => t.id === state.lastPromptId) || open.filter(t => t.status === 'doing').pop() || open[open.length - 1] || null;
+  }
+  const q = query.trim().toLowerCase();
+  return open.find(t => t.title.toLowerCase() === q) || open.find(t => t.title.toLowerCase().includes(q)) || null;
+}
+
+function markStatus(query, status) {
+  const t = findOpen(query);
+  if (!t) { reply("I couldn't find an open task for that. Type list to see them."); return; }
+  t.status = status;
+  if (status === 'done') t.prompted = true;
+  reply(status === 'done' ? 'Marked done ✓ ' + t.title : 'Moved to Doing: ' + t.title);
+  save();
+}
+
+function deleteTask(query) {
+  const t = findOpen(query);
+  if (!t) { reply("I couldn't find an open task with that name."); return; }
+  state.tasks = state.tasks.filter(x => x.id !== t.id);
+  reply('Deleted: ' + t.title);
+  save();
+}
+
+function listOpen() {
+  const open = openTasks();
+  if (!open.length) return 'Nothing open. Nice work.';
+  return open.map(t => '• ' + t.title + (t.at ? ' — ' + fmt(t.at) : '') + ' (' + statusLabel(t.status) + ')').join('\n');
+}
+
+// Parse a time phrase out of the text. Returns { when: Date|null, rest: string }.
+function parseWhen(text) {
+  let s = text;
+  let when = null;
+  const now = new Date();
+  let m = s.match(/\bin\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)\b/i);
+  if (m) {
+    const n = Number(m[1]);
+    const mins = /^h/i.test(m[2]) ? n * 60 : n;
+    when = new Date(now.getTime() + mins * 60000);
+    s = s.replace(m[0], ' ');
+  } else {
+    let day = 0;
+    if (/\btomorrow\b/i.test(s)) { day = 1; s = s.replace(/\btomorrow\b/i, ' '); }
+    if (/\btoday\b/i.test(s)) { s = s.replace(/\btoday\b/i, ' '); }
+    m = s.match(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i) || s.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+    if (m) {
+      let h = Number(m[1]);
+      const min = Number(m[2] || 0);
+      const ap = m[3] ? m[3].toLowerCase() : null;
+      if (ap === 'pm' && h < 12) h += 12;
+      if (ap === 'am' && h === 12) h = 0;
+      if (!ap && h >= 1 && h <= 7) h += 12; // "at 3" means 3pm
+      const d = new Date(now);
+      d.setHours(h, min, 0, 0);
+      if (day) d.setDate(d.getDate() + day);
+      else if (d <= now) d.setDate(d.getDate() + 1);
+      when = d;
+      s = s.replace(m[0], ' ');
+    } else if (day) {
+      const d = new Date(now);
+      d.setDate(d.getDate() + day);
+      d.setHours(9, 0, 0, 0);
+      when = d;
+    }
+  }
+  return { when, rest: s };
+}
+
+function cleanTitle(s) {
+  let t = s.replace(/\s+/g, ' ').trim();
+  t = t.replace(/^(remind me to|remind me|i need to|need to|please)\s+/i, '');
+  t = t.replace(/^to\s+/i, '');
+  t = t.replace(/\s+(at|on|by)\s*$/i, '').trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function addTask(text) {
+  const { when, rest } = parseWhen(text);
+  const title = cleanTitle(rest);
+  if (!title) { reply('What should I call it? Try "Call Sam at 3pm".'); return; }
+  state.tasks.push({ id: uid(), title, at: when ? when.toISOString() : null, status: 'todo', prompted: false });
+  reply(when
+    ? 'Added "' + title + '". I\'ll remind you ' + fmt(when.toISOString()) + '.'
+    : 'Added "' + title + '". No reminder. Add a time like "at 5pm" to get one.');
+  save();
+}
+
+function handleText(raw) {
+  const text = raw.trim();
+  if (!text) return;
+  addMsg('user', text);
+  const lower = text.toLowerCase();
+  let m;
+  if (/^(help|\?)$/.test(lower)) return reply(HELP);
+  if (/^(list|show|tasks|open|today)$/.test(lower)) return reply(listOpen());
+  if (/^(later|snooze|not yet|remind me later)$/.test(lower)) {
+    const t = findOpen('');
+    if (!t) return reply('Nothing to snooze.');
+    return handleAct('later', t.id);
+  }
+  if ((m = text.match(/^(done|finished|complete|completed)\b\s*(.*)$/i))) return markStatus(m[2], 'done');
+  if ((m = text.match(/^(doing|start|starting|working on)\b\s*(.*)$/i))) return markStatus(m[2], 'doing');
+  if ((m = text.match(/^(delete|remove)\s+(.+)$/i))) return deleteTask(m[2]);
+  addTask(text);
+}
+
+// Show a reminder in the chat once its time has passed, with quick buttons.
+function checkDue() {
+  const now = Date.now();
+  let changed = false;
+  for (const t of state.tasks) {
+    if (t.status !== 'done' && t.at && !t.prompted && Date.parse(t.at) <= now) {
+      t.prompted = true;
+      state.lastPromptId = t.id;
+      changed = true;
+      addMsg('bot', '⏰ Reminder: ' + t.title, [
+        { label: 'Done', act: 'done', id: t.id },
+        { label: 'Doing', act: 'doing', id: t.id },
+        { label: 'Later', act: 'later', id: t.id }
+      ]);
+    }
+  }
+  const d = new Date();
+  const [h, mi] = state.daily.time.split(':').map(Number);
+  if (state.daily.on && d.getHours() * 60 + d.getMinutes() >= h * 60 + mi && state.lastDaily !== d.toDateString()) {
+    state.lastDaily = d.toDateString();
+    const open = openTasks();
+    addMsg('bot', 'Good morning. Here is your check-in:\n' + (open.length ? open.map(t => '• ' + t.title).join('\n') : 'Nothing open.'));
+    changed = true;
+  }
+  if (changed) save();
+}
+
+// ---------- Tasks and board ----------
+function taskRow(t) {
   return `<div class="card">
     <div class="task-title">${esc(t.title)}</div>
     <div class="muted">⏰ ${fmt(t.at)} · ${statusLabel(t.status)}</div>
-    ${withDelete ? `<div style="text-align:right"><button class="danger" onclick="removeTask('${t.id}')">Delete</button></div>` : ''}
+    <div style="text-align:right"><button class="danger" onclick="removeTask('${t.id}')">Delete</button></div>
   </div>`;
 }
 
@@ -148,11 +354,8 @@ function cardHtml(t) {
 }
 
 function render() {
-  const open = state.tasks.filter(t => t.status !== 'done').sort(byTime);
-  document.getElementById('todayList').innerHTML = open.length
-    ? open.map(t => taskRow(t, false)).join('') : '<div class="muted">No open tasks.</div>';
   document.getElementById('allList').innerHTML = state.tasks.length
-    ? state.tasks.slice().sort(byTime).map(t => taskRow(t, true)).join('') : '<div class="muted">No tasks yet.</div>';
+    ? state.tasks.slice().sort(byTime).map(taskRow).join('') : '<div class="muted">No tasks yet.</div>';
   document.getElementById('board').innerHTML = STATUSES.map(([s, label]) => {
     const items = state.tasks.filter(t => t.status === s).sort(byTime);
     return `<div class="col"><h3>${label} <span class="muted">(${items.length})</span></h3>
@@ -160,13 +363,14 @@ function render() {
   }).join('');
   document.getElementById('dailyTime').value = state.daily.time;
   document.getElementById('dailyOn').checked = !!state.daily.on;
+  renderChat();
 }
 
-function addTask() {
+function addFromForm() {
   const title = document.getElementById('newTitle').value.trim();
   if (!title) return;
   const local = document.getElementById('newAt').value;
-  state.tasks.push({ id: uid(), title, at: local ? new Date(local).toISOString() : null, status: 'todo' });
+  state.tasks.push({ id: uid(), title, at: local ? new Date(local).toISOString() : null, status: 'todo', prompted: false });
   document.getElementById('newTitle').value = '';
   document.getElementById('newAt').value = '';
   save();
@@ -187,7 +391,7 @@ function removeTask(id) {
   save();
 }
 
-// ---- Sync reminders to the server (for push notifications) ----
+// ---------- Sync reminders to the server (for push notifications) ----------
 function scheduleSync() {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(syncNow, 500);
@@ -256,8 +460,15 @@ async function enableNotifications() {
   el.textContent = 'Notifications on.';
 }
 
-// ---- Wiring ----
-document.getElementById('addBtn').addEventListener('click', addTask);
+// ---------- Wiring ----------
+document.getElementById('chatForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const input = document.getElementById('chatInput');
+  const v = input.value;
+  input.value = '';
+  handleText(v);
+});
+document.getElementById('addBtn').addEventListener('click', addFromForm);
 document.getElementById('enableBtn').addEventListener('click', enableNotifications);
 document.getElementById('dailyTime').addEventListener('change', e => {
   state.daily.time = e.target.value || '07:00'; save();
@@ -293,8 +504,14 @@ document.querySelectorAll('nav button').forEach(btn => btn.addEventListener('cli
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + btn.dataset.view));
 }));
 
+// First run: greet in the chat.
+if (state.chat.length === 0) {
+  addMsg('bot', 'Hi. Tell me what to do and I\'ll add it to your list. For example: "Call Sam at 3pm". Type help for commands.');
+}
 render();
 refreshStatus();
+checkDue();
+setInterval(checkDue, 30000);
 syncNow();
 </script>
 </body>
