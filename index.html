@@ -9,11 +9,11 @@
 <link rel="manifest" href="manifest.webmanifest">
 <title>Tasks</title>
 <style>
-:root { --bg:#f5f5f7; --card:#fff; --text:#1d1d1f; --muted:#6e6e73; --accent:#0a84ff; --line:#d2d2d7; }
+:root { --bg:#fff; --card:#fff; --text:#111; --muted:#6b6b6b; --accent:#111; --line:#e8e8e8; --serif: ui-serif, "New York", Georgia, "Times New Roman", serif; }
 * { box-sizing: border-box; }
 body { margin:0; font-family:-apple-system, system-ui, sans-serif; background:var(--bg); color:var(--text);
   padding: 0 0 calc(70px + env(safe-area-inset-bottom)); }
-header { padding: calc(14px + env(safe-area-inset-top)) 16px 6px; font-size:24px; font-weight:700; }
+header { padding: calc(18px + env(safe-area-inset-top)) 20px 8px; font-family: var(--serif); font-size:30px; font-weight:500; letter-spacing:-0.02em; }
 main { padding: 0 14px; }
 .view { display:none; }
 .view.active { display:block; }
@@ -21,12 +21,12 @@ nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--
   border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
 nav button { flex:1; padding:12px 0; border:0; background:none; font-size:15px; color:var(--muted); }
 nav button.active { color:var(--accent); font-weight:600; }
-.card { background:var(--card); border-radius:12px; padding:12px; margin:8px 0; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+.card { background:var(--card); border-radius:16px; padding:14px 16px; margin:10px 0; border:1px solid var(--line); }
 .row { display:flex; gap:8px; align-items:center; }
-.section-title { font-size:15px; font-weight:600; margin:16px 4px 4px; }
+.section-title { font-family: var(--serif); font-size:20px; font-weight:500; margin:22px 4px 4px; }
 input[type=text], input[type=datetime-local], input[type=time] { width:100%; padding:10px; border:1px solid var(--line);
   border-radius:10px; font-size:16px; background:#fff; }
-button.primary { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:11px 14px; font-size:16px; width:100%; }
+button.primary { background:#1d1d1f; color:#fff; border:0; border-radius:999px; padding:13px 18px; font-size:16px; width:100%; box-shadow:0 8px 20px rgba(0,0,0,.18); }
 button.ghost, label.ghost { background:#e9e9ee; border:0; border-radius:8px; padding:7px 11px; font-size:14px; color:var(--text); }
 button.danger { background:none; color:#ff3b30; border:0; font-size:14px; padding:4px; }
 .muted { color:var(--muted); font-size:13px; }
