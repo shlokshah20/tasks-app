@@ -350,7 +350,7 @@ function handleLine(line) {
   if ((m = line.match(/^(done|finished|complete|completed)\b\s*(.*)$/i))) return setStatus(m[2], 'done', 'Done');
   if ((m = line.match(/^(doing|start|starting|working on)\b\s*(.*)$/i))) return setStatus(m[2], 'doing', 'Doing');
   if ((m = line.match(/^(delete|remove)\s+(.+)$/i))) return deleteTask(m[2]);
-  if ((m = line.match(/^(.+?)\s+(done|finished|completed)$/i))) return setStatus(m[1], 'done', 'Done');
+  if ((m = line.match(/^(.+?)\s+(done|finished|completed)(?:\s+(?:for today|today|now|already))?$/i))) return setStatus(m[1], 'done', 'Done');
   if ((m = line.match(/^(.+?)\s+(not required|not needed|cancelled|canceled|cancel)$/i))) return setStatus(m[1], 'done', 'Cancelled');
   return addTask(line);
 }
