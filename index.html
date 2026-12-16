@@ -158,9 +158,10 @@ button:focus-visible, label:focus-within, input:focus-visible, textarea:focus-vi
 <script>
 const KEY = 'reminder-app-v1';
 const STATUSES = [['todo', 'To do'], ['doing', 'Doing'], ['done', 'Done']];
-const HELP = "Send a task, e.g. \"Call Sam at 3pm\". Replies:\n" +
-  "done · done call sam · doing pay rent · later · remind me again in 3 days\n" +
-  "done today only · list · delete pay rent";
+const HELP = "Send a task, e.g. \"Call Sam at 3pm\" or \"Send report by 20th\".\n" +
+  "Replies: WOC orders done · done for today · banner in progress\n" +
+  "later · remind me tomorrow · list · delete pay rent\n" +
+  "Start with \"add\" to save anything as a task. Put daily or weekly in the name to repeat it.";
 
 let state = loadState();
 let syncTimer = null;
@@ -168,13 +169,19 @@ let syncTimer = null;
 function loadState() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.tasks)) {
-      s.chat = s.chat || [];
-      s.daily = s.daily || { time: '09:00', on: true };
-      return s;
-    }
+    if (s && Array.isArray(s.tasks)) return normalize(s);
   } catch (e) {}
-  return { tasks: [], chat: [], daily: { time: '09:00', on: true }, lastPromptId: null, lastDaily: null, lastEvening: null };
+  return normalize({ tasks: [] });
+}
+
+function normalize(s) {
+  s.tasks = s.tasks.filter(t => t && typeof t.title === 'string').map(t => ({
+    ...t, id: String(t.id || Math.random().toString(36).slice(2)).replace(/[^\w-]/g, ''),
+    status: ['todo', 'doing', 'done'].includes(t.status) ? t.status : 'todo'
+  }));
+  s.chat = Array.isArray(s.chat) ? s.chat : [];
+  s.daily = s.daily && s.daily.time ? s.daily : { time: '09:00', on: true };
+  return s;
 }
 
 function save() {
@@ -214,7 +221,12 @@ function renderChat() {
   box.innerHTML = state.chat.map(m =>
     `<div class="msg ${m.role}">${esc(m.text).replace(/\n/g, '<br>')}</div>` +
     (m.tag ? `<div class="tag">${esc(m.tag)}</div>` : '')).join('');
-  box.scrollTop = box.scrollHeight;
+  scrollChat();
+}
+
+function scrollChat() {
+  if (window.scrollTo && document.getElementById('view-chat').classList.contains('active'))
+    window.scrollTo(0, document.documentElement.scrollHeight);
 }
 
 function summarize(tags) {
@@ -223,48 +235,91 @@ function summarize(tags) {
   return Object.entries(counts).map(([k, v]) => v > 1 ? `${k} ×${v}` : k).join(' · ');
 }
 
-// Find an open task by text. With no text, use the task last prompted, else the latest "doing" or open task.
-function findOpen(query) {
-  const open = openTasks();
-  const q = (query || '').trim().toLowerCase();
-  if (!q) {
-    // Only act without a name on the reminder just sent, or on the single task in progress.
-    const prompted = open.find(t => t.id === state.lastPromptId);
-    if (prompted) return prompted;
-    const doing = open.filter(t => t.status === 'doing');
-    return doing.length === 1 ? doing[0] : null;
-  }
-  return open.find(t => t.title.toLowerCase() === q) || open.find(t => t.title.toLowerCase().includes(q)) || null;
+// ---------- Matching tasks by name ----------
+const STOP = new Set(['the', 'a', 'an', 'for', 'of', 'and', 'to', 'is', 'are', 'on', 'my', 'task']);
+const words = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ')
+  .filter(w => w && !STOP.has(w)).map(w => w.length > 3 ? w.replace(/s$/, '') : w);
+
+// All tasks in `list` that the query could mean. An exact name wins over a partial one.
+function matches(query, list) {
+  const q = words(query);
+  if (!q.length) return [];
+  const exact = list.filter(t => words(t.title).join(' ') === q.join(' '));
+  if (exact.length) return exact;
+  return list.filter(t => {
+    const title = words(t.title);
+    return q.every(w => title.some(x => x === w || (w.length >= 4 && x.startsWith(w))));
+  });
 }
+
+// With no name, only act on the reminder just sent, or on the single task in progress.
+function currentTask() {
+  const open = openTasks();
+  const prompted = open.find(t => t.id === state.lastPromptId);
+  if (prompted) return prompted;
+  const doing = open.filter(t => t.status === 'doing');
+  return doing.length === 1 ? doing[0] : null;
+}
+
+function applyStatus(t, status) {
+  t.status = status;
+  if (status === 'done') { t.prompted = true; t.doneAt = Date.now(); }
+}
+
+const names = list => list.slice(0, 4).map(t => '"' + t.title + '"').join(' or ');
 
 function setStatus(query, status, tag) {
-  const t = findOpen(query);
-  if (!t) return { tag: '', reply: query.trim() ? 'No open task matches "' + query.trim() + '".' : 'Which one? Say done plus part of the name, e.g. "done call sam".' };
-  t.status = status;
-  if (status === 'done') t.prompted = true;
-  return { tag };
+  query = (query || '').trim();
+  const open = openTasks();
+  if (!query) {
+    const t = currentTask();
+    if (t) { applyStatus(t, status); return { tag }; }
+    state.ask = { status, tag };
+    return { tag: '', reply: 'Which one? Send its name.' };
+  }
+  let found = matches(query, open);
+  if (found.length === 1) { applyStatus(found[0], status); return { tag }; }
+  // "Gourami, Power Learning done": try each name on its own.
+  const parts = query.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
+  if (!found.length && parts.length > 1) {
+    const each = parts.map(p => matches(p, open));
+    if (each.every(f => f.length === 1)) {
+      each.forEach(f => applyStatus(f[0], status));
+      return { tag };
+    }
+  }
+  if (found.length > 1) {
+    state.ask = { status, tag };
+    return { tag: '', reply: 'Which one: ' + names(found) + '?' };
+  }
+  if (matches(query, state.tasks).some(t => t.status === 'done')) return { tag: '', reply: 'Already done.' };
+  return { tag: '', reply: 'No open task matches "' + query + '". To save it as new, start with "add".' };
 }
 
-function snooze(ms) {
-  const t = findOpen('');
-  if (!t) return { tag: '', reply: 'Later works right after a reminder. Or say "remind me again in 3 days" after one.' };
-  t.at = new Date(Date.now() + ms).toISOString();
+function snoozeUntil(date) {
+  const t = currentTask();
+  if (!t) return { tag: '', reply: 'Nothing to snooze. That works right after a reminder.' };
+  t.at = date.toISOString();
   t.prompted = false;
   t.followedUp = false;
   state.lastPromptId = t.id;
   return { tag: 'Snoozed', reply: 'Back ' + fmt(t.at) + '.' };
 }
+const snooze = ms => snoozeUntil(new Date(Date.now() + ms));
 
 function clearToday() {
-  const due = openTasks().filter(t => isToday(t.at));
-  due.forEach(t => t.status = 'done');
+  const now = Date.now();
+  const due = openTasks().filter(t => repeatOf(t) === 'daily' || (t.at && (isToday(t.at) || Date.parse(t.at) <= now)));
+  due.forEach(t => applyStatus(t, 'done'));
   return { tag: due.length ? 'Done for today' : '', reply: due.length ? '' : 'Nothing was due today.' };
 }
 
 function deleteTask(query) {
-  const t = findOpen(query);
-  if (!t) return { tag: '', reply: 'No open task matches "' + query.trim() + '".' };
-  state.tasks = state.tasks.filter(x => x.id !== t.id);
+  let found = matches(query, openTasks());
+  if (!found.length) found = matches(query, state.tasks);
+  if (found.length > 1) return { tag: '', reply: 'Which one: ' + names(found) + '? Send delete and the full name.' };
+  if (!found.length) return { tag: '', reply: 'No task matches "' + query.trim() + '". To save it as new, start with "add".' };
+  state.tasks = state.tasks.filter(x => x.id !== found[0].id);
   return { tag: 'Deleted' };
 }
 
@@ -274,62 +329,149 @@ function listOpen() {
   return open.map(t => '- ' + t.title + (t.at ? ' (' + fmt(t.at) + ')' : '')).join('\n');
 }
 
+// ---------- Repeating tasks ----------
+function repeatOf(t) {
+  if (/\b(daily|every ?day)\b/i.test(t.title)) return 'daily';
+  if (/\b(weekly|every week)\b/i.test(t.title)) return 'weekly';
+  return null;
+}
+
+// A repeating task that was ticked off comes back the next day or week.
+function rollover() {
+  const now = new Date();
+  let changed = false;
+  for (const t of state.tasks) {
+    const every = repeatOf(t);
+    if (!every || t.status !== 'done' || !t.doneAt) continue;
+    const since = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t.doneAt).setHours(0, 0, 0, 0)) / 86400e3);
+    if (since < (every === 'daily' ? 1 : 7)) continue;
+    t.status = 'todo';
+    delete t.doneAt;
+    if (t.at) {
+      const old = new Date(t.at);
+      const next = new Date(now);
+      next.setHours(old.getHours(), old.getMinutes(), 0, 0);
+      t.at = next.toISOString();
+      t.prompted = false;
+      t.followedUp = false;
+    }
+    changed = true;
+  }
+  return changed;
+}
+
+// ---------- Dates and times ----------
 function durationMs(n, unit) {
   const u = unit.toLowerCase();
+  if (u.startsWith('w')) return n * 7 * 86400e3;
   if (u.startsWith('d')) return n * 86400e3;
   if (u.startsWith('h')) return n * 3600e3;
   return n * 60e3;
 }
 
-// Parse a time phrase out of the text. Returns { when: Date|null, rest: string }.
+const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const PREFIX = '(?:\\b(?:by|on|due)\\s+(?:the\\s+)?)';
+
+// Parse a date and time out of the text. Returns { when: Date|null, rest: string }.
 function parseWhen(text) {
   let s = text;
-  let when = null;
   const now = new Date();
-  let m = s.match(/\bin\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)\b/i);
-  if (m) {
-    when = new Date(now.getTime() + durationMs(Number(m[1]), m[2]));
-    s = s.replace(m[0], ' ');
-  } else {
-    let day = 0;
-    if (/\btomorrow\b/i.test(s)) { day = 1; s = s.replace(/\btomorrow\b/i, ' '); }
-    if (/\btoday\b/i.test(s)) { s = s.replace(/\btoday\b/i, ' '); }
-    m = s.match(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i) || s.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
-    if (m) {
-      let h = Number(m[1]);
-      const min = Number(m[2] || 0);
-      const ap = m[3] ? m[3].toLowerCase() : null;
-      if (ap === 'pm' && h < 12) h += 12;
-      if (ap === 'am' && h === 12) h = 0;
-      if (!ap && h >= 1 && h <= 7) h += 12; // "at 3" means 3pm
-      const d = new Date(now);
-      d.setHours(h, min, 0, 0);
-      if (day) d.setDate(d.getDate() + day);
-      else if (d <= now) d.setDate(d.getDate() + 1);
-      when = d;
-      s = s.replace(m[0], ' ');
-    } else if (day) {
-      const d = new Date(now);
-      d.setDate(d.getDate() + day);
-      d.setHours(9, 0, 0, 0);
-      when = d;
+  const take = re => {
+    const m = s.match(re);
+    if (m) s = s.replace(m[0], ' ');
+    return m;
+  };
+
+  let m = take(/\bin\s+(\d+)\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\b/i);
+  if (m) return { when: new Date(now.getTime() + durationMs(Number(m[1]), m[2])), rest: s };
+
+  const date = new Date(now);
+  let hasDate = false;
+  let hour = null;
+  let min = 0;
+  const addDays = n => { date.setDate(date.getDate() + n); hasDate = true; };
+  const setDay = (day, month) => {
+    const d = new Date(now);
+    if (month === null) {
+      d.setDate(1);
+      if (day < now.getDate()) d.setMonth(d.getMonth() + 1);
+    } else {
+      d.setMonth(month, 1);
     }
+    d.setDate(day);
+    if (month !== null && d < new Date(new Date(now).setHours(0, 0, 0, 0))) d.setFullYear(d.getFullYear() + 1);
+    date.setTime(d.getTime());
+    hasDate = true;
+  };
+
+  if (take(/\bday after tomorrow\b/i)) addDays(2);
+  else if (take(/\btomorrow\s+(morning)\b/i)) { addDays(1); hour = 9; }
+  else if (take(/\btomorrow\s+afternoon\b/i)) { addDays(1); hour = 15; }
+  else if (take(/\btomorrow\s+(evening)\b/i)) { addDays(1); hour = 18; }
+  else if (take(/\btomorrow\s+night\b/i)) { addDays(1); hour = 20; }
+  else if (take(/\btomorrow\b(?!')/i)) addDays(1);
+  else if (take(/\btonight\b/i)) { hour = 20; hasDate = true; }
+  else if (take(/\bthis\s+evening\b/i)) { hour = 18; hasDate = true; }
+  else if (take(/\bnext\s+week\b/i)) addDays(7);
+
+  if (!hasDate) {
+    if ((m = take(new RegExp(PREFIX + '?\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MONTH + '\\b', 'i'))) && Number(m[1]) <= 31)
+      setDay(Number(m[1]), MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()));
+    else if ((m = take(new RegExp(PREFIX + '?\\b' + MONTH + '\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b', 'i'))) && Number(m[2]) <= 31)
+      setDay(Number(m[2]), MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()));
+    else if ((m = take(new RegExp(PREFIX + '(\\d{1,2})(?:st|nd|rd|th)\\b', 'i'))) && Number(m[1]) <= 31)
+      setDay(Number(m[1]), null);
+    else if ((m = take(new RegExp('\\b(?:by|on|next|this)\\s+(' + DAYS.join('|') + ')\\b', 'i')) ||
+                  take(new RegExp('\\b(' + DAYS.join('|') + ')\\s*$', 'i'))))
+      addDays((DAYS.indexOf(m[1].toLowerCase()) - now.getDay() + 7) % 7 || 7);
   }
-  return { when, rest: s };
+  if (take(/\btoday\b(?!')/i)) hasDate = true;
+
+  m = s.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i) || s.match(/\bat\s+(\d{1,2})(?:[:.](\d{2}))?\b/i) ||
+      s.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  if (m && Number(m[1]) <= 23 && Number(m[2] || 0) <= 59) {
+    let h = Number(m[1]);
+    const ap = m[3] ? m[3].toLowerCase() : null;
+    if (ap === 'pm' && h < 12) h += 12;
+    if (ap === 'am' && h === 12) h = 0;
+    if (!ap && h >= 1 && h <= 7) h += 12; // "at 3" means 3pm
+    hour = h;
+    min = Number(m[2] || 0);
+    s = s.replace(m[0], ' ').replace(/\bat\s*(?=\s|$)/i, ' ');
+  }
+
+  if (!hasDate && hour === null) return { when: null, rest: s };
+  date.setHours(hour === null ? 9 : hour, min, 0, 0);
+  if (!hasDate && date <= now) date.setDate(date.getDate() + 1);
+  // "today" with no time, after 9am: remind in an hour instead of in the past.
+  if (hour === null && date <= now) date.setTime(now.getTime() + 3600e3);
+  return { when: date, rest: s };
 }
 
 function cleanTitle(s) {
   let t = s.replace(/\s+/g, ' ').trim();
   t = t.replace(/^(remind me to|remind me|i need to|need to|please)\s+/i, '');
   t = t.replace(/^to\s+/i, '');
-  t = t.replace(/\s+(at|on|by)\s*$/i, '').trim();
+  t = t.replace(/\s+(at|on|by|due)\s*$/i, '').trim();
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 function addTask(text) {
   const { when, rest } = parseWhen(text);
   const title = cleanTitle(rest);
-  if (!title) return { tag: '', reply: 'What should I call it?' };
+  if (!title || /^remind( me)?$/i.test(title)) return { tag: '', reply: 'What should I call it?' };
+  // "WOC orders" is the same task as "WOC orders (daily)".
+  const key = x => words(x).filter(w => w !== 'daily').join(' ');
+  const same = openTasks().find(t => key(t.title) === key(title));
+  if (same) {
+    if (!when) return { tag: '', reply: 'Already on your list.' };
+    same.at = when.toISOString();
+    same.prompted = false;
+    same.followedUp = false;
+    return { tag: 'Updated', reply: 'Reminder ' + fmt(same.at) + '.' };
+  }
   state.tasks.push({ id: uid(), title, at: when ? when.toISOString() : null, status: 'todo', prompted: false });
   return {
     tag: 'Added',
@@ -337,21 +479,70 @@ function addTask(text) {
   };
 }
 
-// One line of user input -> { tag, reply }
-function handleLine(line) {
+// ---------- One line of user input -> { tag, reply } ----------
+function handleLine(raw) {
+  const line = raw.replace(/^\s*[-•*]\s+/, '').replace(/[\s.!,;✅✔️👍]+$/u, '').trim();
   const lower = line.toLowerCase();
+  const ask = state.ask;
+  state.ask = null;
   let m;
+
+  if (!line) return { tag: /[👍✅✔]/u.test(raw) ? 'Noted' : '' };
+  if ((m = line.match(/^(?:add|new task|task)\s*:?\s+(.+)$/i))) return addTask(m[1]);
   if (/^(help|\?)$/.test(lower)) return { tag: '', reply: HELP };
-  if (/^(list|show|tasks|open|today)$/.test(lower)) return { tag: '', reply: listOpen() };
-  if (/^(later|snooze|not yet|remind me later)$/.test(lower)) return snooze(3600e3);
-  if ((m = line.match(/^(?:remind (?:me )?again |later |snooze )?in\s+(\d+)\s*(minutes?|mins?|hours?|hrs?|days?)$/i)))
+  if (/^(list|show|tasks|open|today|pending|(show|list)( me)?( my| the)?( open| pending)? (tasks|list)|what('?s| is) (pending|left|open|due|on today|today))\s*\??$/.test(lower))
+    return { tag: '', reply: listOpen() };
+  if (/^(ok|okay|k|thanks|thank you|thx|ty|hi|hello|hey|yes|no|yep|nope|sure|cool|great|good|nice|noted|got it|alright|good morning|morning|good night)$/.test(lower))
+    return { tag: 'Noted' };
+
+  // Snooze the reminder just sent.
+  if (/^(later|snooze|not yet|remind me later|remind later|remind me again)$/.test(lower)) return snooze(3600e3);
+  if ((m = line.match(/^(?:(?:remind(?: me)?(?: again)?|later|snooze)\s+)?in\s+(\d+)\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)$/i)))
     return snooze(durationMs(Number(m[1]), m[2]));
-  if (/^done today only$/i.test(line)) return clearToday();
-  if ((m = line.match(/^(done|finished|complete|completed)\b\s*(.*)$/i))) return setStatus(m[2], 'done', 'Done');
-  if ((m = line.match(/^(doing|start|starting|working on)\b\s*(.*)$/i))) return setStatus(m[2], 'doing', 'Doing');
+  if ((m = line.match(/^(?:remind(?: me)?(?: again)?|later|snooze(?: until| till)?)\s+(.+)$/i))) {
+    const p = parseWhen(m[1]);
+    if (p.when && !p.rest.trim()) return snoozeUntil(p.when);
+  }
+
+  if (/^(all )?(done|finished|completed) (for today|today|today only)$/i.test(line)) return clearToday();
+
+  // Cancelled or dropped.
+  if ((m = line.match(/^(.+?)\s+(?:(?:is|are|was|has been)\s+)?(not required|not needed|cancell?ed|cancel|dropped)$/i)))
+    return setStatus(m[1], 'done', 'Cancelled');
+
+  // Still open: "X isn't launched yet", "X not done".
+  if (/(\bnot|n['’]t)\s+(yet\s+)?(done|finished|completed?|launched|live|ready|sent|published)\b/i.test(line) || /(\bnot|n['’]t)\b.*\byet$/i.test(line))
+    return { tag: 'Still open' };
+
+  // In progress.
+  if ((m = line.match(/^(.+?)\s+(?:(?:is|are)\s+)?(?:still\s+)?(in progress|in process|in (?:the )?making|ongoing|being done|started)$/i)))
+    return setStatus(m[1], 'doing', 'Doing');
+  if ((m = line.match(/^(doing|start|starting|started|working on)\b\s*(.*)$/i))) {
+    if (m[2] && !matches(m[2], openTasks()).length) return addTask(line);
+    return setStatus(m[2], 'doing', 'Doing');
+  }
+
+  // Done: "done X", "done with X", "X done", "X is completed for today".
+  if (/(done|finished|completed)\?$/i.test(line)) return { tag: '', reply: listOpen() };
+  if ((m = line.match(/^(done|finished|completed?)\b\s*:?\s*(.*)$/i))) {
+    const query = m[2].replace(/^(with|the)\s+/i, '').replace(/\s+(for today|today|now|already)$/i, '');
+    if (/^complete$/i.test(m[1]) && query && !matches(query, openTasks()).length) return addTask(line);
+    return setStatus(query, 'done', 'Done');
+  }
+  if ((m = line.match(/^(.+?)\s+(done|finished|completed|complete)(?:\s+(?:for today|for now|today|now|already|also|too))*$/i))) {
+    const query = m[1].replace(/(\s+(is|are|was|were|has been|have been|got|all|also|both))+$/i, '')
+      .replace(/^(i(['’]ve| have)?\s+)/i, '').replace(/^(it|that|this)$/i, '');
+    return setStatus(query, 'done', 'Done');
+  }
   if ((m = line.match(/^(delete|remove)\s+(.+)$/i))) return deleteTask(m[2]);
-  if ((m = line.match(/^(.+?)\s+(done|finished|completed)(?:\s+(?:for today|today|now|already))?$/i))) return setStatus(m[1], 'done', 'Done');
-  if ((m = line.match(/^(.+?)\s+(not required|not needed|cancelled|canceled|cancel)$/i))) return setStatus(m[1], 'done', 'Cancelled');
+
+  // The answer to "Which one?"
+  if (ask && matches(line, openTasks()).length) return setStatus(line, ask.status, ask.tag);
+
+  // Questions and chat are not tasks.
+  if (/\?$/.test(line) || /^(you|u|why|what|how|did|does|can you|could you|it['’]?s|that['’]?s|this is|i already|i have already|already)\b/i.test(line))
+    return { tag: '', reply: 'Not added. To save it as a task, start with "add".' };
+
   return addTask(line);
 }
 
@@ -377,7 +568,7 @@ function checkDue() {
   const now = Date.now();
   const d = new Date();
   const mins = d.getHours() * 60 + d.getMinutes();
-  let changed = false;
+  let changed = rollover();
 
   for (const t of state.tasks) {
     if (t.status === 'done' || !t.at) continue;
@@ -467,7 +658,7 @@ function move(id, dir) {
   if (!t) return;
   const i = STATUSES.findIndex(s => s[0] === t.status) + dir;
   if (i < 0 || i >= STATUSES.length) return;
-  t.status = STATUSES[i][0];
+  applyStatus(t, STATUSES[i][0]);
   save();
 }
 
@@ -552,11 +743,19 @@ document.getElementById('chatForm').addEventListener('submit', e => {
   e.preventDefault();
   const v = chatInput.value;
   chatInput.value = '';
+  grow();
   handleText(v);
 });
-// Enter sends; Shift+Enter adds a new line (for several tasks or done lines at once).
+function grow() {
+  if (!chatInput.style) return;
+  chatInput.style.height = 'auto';
+  chatInput.style.height = Math.min(chatInput.scrollHeight + 2, 120) + 'px';
+}
+chatInput.addEventListener('input', grow);
+const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+// With a keyboard, Enter sends and Shift+Enter adds a line. On touch screens Return adds a line.
 chatInput.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch) {
     e.preventDefault();
     document.getElementById('chatForm').requestSubmit();
   }
@@ -584,7 +783,7 @@ document.getElementById('importFile').addEventListener('change', async e => {
   try {
     const data = JSON.parse(await f.text());
     if (!Array.isArray(data.tasks)) throw new Error('bad backup');
-    state = data;
+    state = normalize(data);
     save();
     alert('Imported ' + data.tasks.length + ' tasks.');
   } catch (err) {
@@ -598,6 +797,7 @@ document.querySelectorAll('nav button').forEach(btn => btn.addEventListener('cli
     if (b === btn) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + btn.dataset.view));
+  if (btn.dataset.view === 'chat') scrollChat(); else if (window.scrollTo) window.scrollTo(0, 0);
 }));
 
 // First run: a one-line greeting.
@@ -608,6 +808,8 @@ render();
 refreshStatus();
 checkDue();
 setInterval(checkDue, 30000);
+// Reopening the app should catch up straight away.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDue(); });
 syncNow();
 </script>
 </body>
