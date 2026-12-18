@@ -70,6 +70,8 @@ button.danger { min-height:44px; min-width:44px; background:none; color:var(--da
 .muted { color:var(--muted); font-size:14px; }
 .task-title { font-weight:600; font-size:16px; }
 .hidden { display:none; }
+#pushNotice { width:100%; margin-bottom:6px; border:1px solid var(--accent); }
+#pushNotice.hidden { display:none; }
 
 /* Board: tinted status columns */
 .board { display:grid; grid-template-columns:1fr; gap:12px; }
@@ -95,6 +97,7 @@ button:focus-visible, label:focus-within, input:focus-visible, textarea:focus-vi
 
   <!-- CHAT (home) -->
   <section id="view-chat" class="view active">
+    <button class="ghost hidden" id="pushNotice">Notifications are off. Turn them on</button>
     <div id="messages" role="log" aria-live="polite" aria-label="Conversation"></div>
     <form class="composer" id="chatForm" autocomplete="off">
       <textarea id="chatInput" rows="1" placeholder="Add a task or reply" aria-label="Message"></textarea>
@@ -139,6 +142,7 @@ button:focus-visible, label:focus-within, input:focus-visible, textarea:focus-vi
     <div class="card">
       <div class="muted" id="notifStatus">Checking notifications…</div>
       <button class="primary" id="enableBtn" style="margin-top:10px">Enable notifications</button>
+      <button class="ghost" id="testBtn" style="margin-top:8px;width:100%">Send a test notification</button>
     </div>
 
     <div class="card">
@@ -171,6 +175,7 @@ const HELP = "Send a task, e.g. \"Call Sam at 3pm\" or \"Send report by 20th\".\
 
 let state = loadState();
 let syncTimer = null;
+let pushOn = null; // unknown until checked
 
 function loadState() {
   try {
@@ -981,6 +986,7 @@ function checkDue() {
     addMsg('bot', open.length === 0 ? 'Morning. Nothing open.'
       : open.length === 1 ? 'Morning. Just ' + open[0].title + ' today.'
       : 'Morning. Today:\n' + open.map(t => '- ' + t.title).join('\n'));
+    if (pushOn === false) addMsg('bot', 'Notifications are off, so this did not reach your lock screen. Turn them on in Settings.');
     changed = true;
   }
 
@@ -1071,20 +1077,22 @@ async function currentSubscription() {
 
 async function syncNow() {
   const sub = await currentSubscription();
-  if (!sub) return;
+  if (!sub) return false;
   const body = {
     subscription: sub.toJSON(),
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     daily: state.daily.on ? { time: state.daily.time } : null,
+    open: state.tasks.filter(t => t.status !== 'done' || repeatOf(t) === 'daily').map(t => t.title),
     reminders: state.tasks
       .filter(t => t.status !== 'done' && t.at)
       .map(t => ({ id: t.id, title: t.title, at: t.at }))
   };
   try {
-    await fetch(CONFIG.API_BASE + '/subscribe', {
+    const res = await fetch(CONFIG.API_BASE + '/subscribe', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
     });
-  } catch (e) { console.warn('Sync failed', e); }
+    return res.ok;
+  } catch (e) { console.warn('Sync failed', e); return false; }
 }
 
 function b64ToBytes(b64) {
@@ -1092,38 +1100,53 @@ function b64ToBytes(b64) {
   return Uint8Array.from(atob(s), c => c.charCodeAt(0));
 }
 
+function showPush(on, text) {
+  pushOn = on;
+  document.getElementById('notifStatus').textContent = text;
+  const notice = document.getElementById('pushNotice');
+  if (notice.classList) notice.classList.toggle('hidden', on);
+}
+
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const NEEDS_HOME = 'On iPhone, open this from its Home Screen icon (Share, then Add to Home Screen), then tap Enable. Needs iOS 16.4 or later.';
+
 async function refreshStatus() {
-  const el = document.getElementById('notifStatus');
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    el.textContent = 'Notifications need iOS 16.4 or later, and the app opened from its Home Screen icon.';
-    return;
-  }
-  const sub = await currentSubscription();
-  el.textContent = (Notification.permission === 'granted' && sub) ? 'Notifications on.' : 'Notifications are off. Tap Enable.';
+  if (!pushSupported()) return showPush(false, NEEDS_HOME);
+  try {
+    const sub = await currentSubscription();
+    if (Notification.permission !== 'granted' || !sub) return showPush(false, 'Notifications are off. Tap Enable.');
+    if (await syncNow()) showPush(true, 'Notifications on.');
+    else showPush(false, 'Could not reach the reminder server. Tap Enable to try again.');
+  } catch (e) { showPush(false, 'Could not check notifications: ' + e.message); }
 }
 
 async function enableNotifications() {
+  if (!pushSupported()) return showPush(false, NEEDS_HOME);
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted')
+      return showPush(false, 'Permission not granted. Allow it in iPhone Settings, Notifications, Tasks.');
+    await navigator.serviceWorker.register('sw.js');
+    const reg = await navigator.serviceWorker.ready;
+    if (!(await reg.pushManager.getSubscription())) {
+      await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(CONFIG.VAPID_PUBLIC_KEY) });
+    }
+    await refreshStatus();
+  } catch (e) { showPush(false, 'Could not turn on notifications: ' + e.message); }
+}
+
+async function testNotification() {
   const el = document.getElementById('notifStatus');
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    el.textContent = 'Open this from the Home Screen icon on iOS 16.4 or later.';
-    return;
-  }
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') {
-    el.textContent = 'Permission not granted. Remove the Home Screen icon and add it again to be asked.';
-    return;
-  }
-  const reg = await navigator.serviceWorker.register('sw.js');
-  await navigator.serviceWorker.ready;
-  let sub = await reg.pushManager.getSubscription();
-  if (!sub) {
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: b64ToBytes(CONFIG.VAPID_PUBLIC_KEY)
+  try {
+    const sub = pushSupported() ? await currentSubscription() : null;
+    if (!sub) return showPush(false, pushSupported() ? 'Tap Enable first.' : NEEDS_HOME);
+    await syncNow();
+    const res = await fetch(CONFIG.API_BASE + '/test', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint })
     });
-  }
-  await syncNow();
-  el.textContent = 'Notifications on.';
+    const out = await res.json();
+    el.textContent = out.ok ? 'Test sent. It should appear within a minute.' : 'Test failed (' + (out.status || out.error) + ').';
+  } catch (e) { el.textContent = 'Test failed: ' + e.message; }
 }
 
 // ---------- Wiring ----------
@@ -1151,6 +1174,8 @@ chatInput.addEventListener('keydown', e => {
 });
 document.getElementById('addBtn').addEventListener('click', addFromForm);
 document.getElementById('enableBtn').addEventListener('click', enableNotifications);
+document.getElementById('testBtn').addEventListener('click', testNotification);
+document.getElementById('pushNotice').addEventListener('click', () => document.querySelector('nav button[data-view=settings]').click());
 document.getElementById('dailyTime').addEventListener('change', e => {
   state.daily.time = e.target.value || '09:00'; save();
 });
@@ -1199,12 +1224,10 @@ if (state.chat.length === 0) {
 repair();
 repair2();
 render();
-refreshStatus();
-checkDue();
+refreshStatus().finally(checkDue);
 setInterval(checkDue, 30000);
 // Reopening the app should catch up straight away.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDue(); });
-syncNow();
 </script>
 </body>
 </html>
