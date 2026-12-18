@@ -70,6 +70,14 @@ button.danger { min-height:44px; min-width:44px; background:none; color:var(--da
 .muted { color:var(--muted); font-size:14px; }
 .task-title { font-weight:600; font-size:16px; }
 .hidden { display:none; }
+
+/* Tasks tab: each status has a heading and a matching edge colour, never colour alone */
+.section-title { font-family:var(--serif); font-size:21px; font-weight:500; margin:24px 6px 6px; }
+summary.section-title { min-height:44px; padding:10px 0; cursor:pointer; }
+.task-doing { border-left:4px solid #4f9dff; }
+.task-todo { border-left:4px solid #8d93a6; }
+.task-done { border-left:4px solid #4fd39b; }
+.task-done .task-title { color:var(--muted); text-decoration:line-through; }
 #pushNotice { width:100%; margin-bottom:6px; border:1px solid var(--accent); }
 #pushNotice.hidden { display:none; }
 
@@ -166,7 +174,7 @@ button:focus-visible, label:focus-within, input:focus-visible, textarea:focus-vi
 <script src="config.js"></script>
 <script>
 const KEY = 'reminder-app-v1';
-const STATUSES = [['todo', 'To do'], ['doing', 'Doing'], ['done', 'Done']];
+const STATUSES = [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']];
 const HELP = "Send a task, e.g. \"Call Sam at 3pm\" or \"Send report by 20th\".\n" +
   "Replies: WOC orders done · done for today · banner in progress\n" +
   "later · remind me tomorrow · move banner to Friday\n" +
@@ -1003,12 +1011,48 @@ function checkDue() {
 }
 
 // ---------- Tasks and board ----------
+// The buttons say what will happen to the task.
+const ACTIONS = {
+  todo: [['doing', 'Start'], ['done', 'Mark done']],
+  doing: [['done', 'Mark done'], ['todo', 'Not started']],
+  done: [['todo', 'Reopen']]
+};
+
 function taskRow(t) {
-  return `<div class="card">
+  const buttons = ACTIONS[t.status].map(([to, label]) =>
+    `<button class="ghost" aria-label="${label}: ${esc(t.title)}" onclick="setTask('${t.id}', '${to}')">${label}</button>`).join('');
+  return `<div class="card task-${t.status}">
     <div class="task-title">${esc(t.title)}</div>
-    <div class="muted">${t.at ? fmt(t.at) : 'No reminder'} · ${statusLabel(t.status)}</div>
-    <div style="text-align:right"><button class="danger" onclick="removeTask('${t.id}')">Delete</button></div>
+    ${t.at && t.status !== 'done' ? `<div class="muted">${fmt(t.at)}</div>` : ''}
+    <div class="card-actions"><div class="row">${buttons}</div>
+      <button class="danger" aria-label="Delete ${esc(t.title)}" onclick="removeTask('${t.id}')">Delete</button></div>
   </div>`;
+}
+
+let showDone = false;
+
+// The Tasks tab: what is being worked on first, then what is waiting, then finished work folded away.
+function taskList() {
+  if (!state.tasks.length) return '<div class="muted">No tasks yet. Add one above or send it in Chat.</div>';
+  const of = status => state.tasks.filter(t => t.status === status).sort(byTime);
+  const section = (status, title, empty) => {
+    const items = of(status);
+    return `<h2 class="section-title section-${status}">${title} (${items.length})</h2>` +
+      (items.map(taskRow).join('') || `<div class="muted">${empty}</div>`);
+  };
+  const done = of('done').reverse();
+  return section('doing', 'In progress', 'Nothing started. Tap Start on a task below.') +
+    section('todo', 'To do', 'Nothing waiting.') +
+    `<details ${showDone ? 'open' : ''} ontoggle="showDone = this.open">
+      <summary class="section-title section-done">Done (${done.length})</summary>${done.map(taskRow).join('')}</details>`;
+}
+
+function setTask(id, status) {
+  const t = state.tasks.find(x => x.id === id);
+  if (!t) return;
+  applyStatus(t, status);
+  if (status !== 'done') delete t.doneAt;
+  save();
 }
 
 function cardHtml(t) {
@@ -1025,8 +1069,7 @@ function cardHtml(t) {
 }
 
 function render() {
-  document.getElementById('allList').innerHTML = state.tasks.length
-    ? state.tasks.slice().sort(byTime).map(taskRow).join('') : '<div class="muted">No tasks yet.</div>';
+  document.getElementById('allList').innerHTML = taskList();
   document.getElementById('board').innerHTML = STATUSES.map(([s, label]) => {
     const items = state.tasks.filter(t => t.status === s).sort(byTime);
     return `<div class="col col-${s}"><h3>${label} <span class="muted">(${items.length})</span></h3>
