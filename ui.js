@@ -40,6 +40,7 @@ function drawHeader() {
     : { tasks: 'Tasks', board: 'Board', settings: 'Settings' }[view];
   const sky = state.sky && state.sky !== 'auto' ? state.sky : h >= 5 && h < 11 ? 'dawn' : h >= 11 && h < 17 ? 'ocean' : h >= 17 && h < 20 ? 'ember' : 'aurora';
   if (document.documentElement.dataset.sky !== sky) document.documentElement.dataset.sky = sky;
+  document.documentElement.toggleAttribute('data-dim', state.dim !== false);
 }
 
 const tick = t => `<button class="tick ${t.status === 'doing' ? 'doing' : ''} ${t.status === 'done' ? 'on' : ''}" data-act="${t.status === 'done' ? 'reopen' : 'done'}"
@@ -244,6 +245,7 @@ function drawSettings() {
   $('dailyTime').value = state.daily.time;
   $('dailyOn').checked = !!state.daily.on;
   $('aiOn').checked = state.ai !== false;
+  $('dimOn').checked = state.dim !== false;
   if (document.activeElement !== $('clients')) $('clients').value = (state.clients || []).join('\n');
   $('keyStatus').textContent = state.key ? 'This device is paired, so it can use the AI.'
     : 'Not paired, so messages are read with simple rules. Turning on notifications on your registered phone pairs it. On any other device, paste the key here.';
@@ -447,6 +449,7 @@ $('keyBtn').onclick = savePrivateKey;
 $('copyKey').onclick = () => copy(state.key, 'Key copied');
 $('dailyTime').addEventListener('change', e => { state.daily.time = e.target.value || '09:00'; save(); });
 $('dailyOn').addEventListener('change', e => { state.daily.on = e.target.checked; save(); });
+$('dimOn').addEventListener('change', e => { state.dim = e.target.checked; save(); });
 $('aiOn').addEventListener('change', e => { state.ai = e.target.checked; save(); });
 $('clients').addEventListener('change', e => { state.clients = [...new Set(e.target.value.split('\n').map(x => x.trim()).filter(Boolean))]; save(); });
 $('exportBtn').onclick = () => {
