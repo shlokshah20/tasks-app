@@ -1,41 +1,42 @@
-importScripts('config.js');
+// Opens the app instantly from a saved copy, and shows notifications.
+// Change VERSION with every release: phones then download all files together.
+const VERSION = 'v20';
+const FILES = ['./', 'style.css', 'config.js', 'shared.js', 'core.js', 'ui.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
-const API = self.CONFIG.API_BASE;
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(VERSION)
+    .then(cache => cache.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== location.origin) return;
+  event.respondWith(caches.open(VERSION)
+    .then(cache => cache.match(event.request, { ignoreSearch: true }))
+    .then(hit => hit || fetch(event.request)));
+});
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
-
-// Apple's push service does not need a payload here: the server sends an empty push,
-// and this worker fetches the pending reminders and shows them.
-self.addEventListener('push', event => event.waitUntil(handlePush()));
-
-async function handlePush() {
+// The server sends the messages inside the push, encrypted for this device.
+self.addEventListener('push', event => {
   let messages = [];
-  try {
-    const sub = await self.registration.pushManager.getSubscription();
-    if (sub) {
-      const res = await fetch(API + '/pending?endpoint=' + encodeURIComponent(sub.endpoint));
-      if (res.ok) messages = await res.json();
-      if (messages.length) {
-        await fetch(API + '/ack', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ endpoint: sub.endpoint, ids: messages.map(m => m.id) })
-        });
-      }
-    }
-  } catch (e) { /* fall through to the generic notification */ }
-
-  // iOS expects every push to show a notification, so always show one.
-  if (!messages.length) {
-    messages = [{ id: 'fallback-' + Date.now(), title: 'Check your tasks', body: 'Open the app to see your list.' }];
-  }
-  for (const m of messages) {
-    await self.registration.showNotification(m.title, { body: m.body || '', tag: m.id });
-  }
-}
+  try { messages = event.data ? event.data.json() : []; } catch (e) { /* shown as the plain message below */ }
+  // iOS expects every push to show a notification.
+  if (!messages.length) messages = [{ tag: 'plain', title: 'Check your tasks', body: 'Open the app to see your list.' }];
+  event.waitUntil(Promise.all(messages.map(m =>
+    self.registration.showNotification(m.title, { body: m.body || '', tag: m.tag, icon: 'icon-180.png', data: { id: m.id } }))));
+});
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow('./'));
+  const id = event.notification.data && event.notification.data.id;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async list => {
+    if (!list.length) return self.clients.openWindow(id ? './#task=' + id : './');
+    await list[0].focus();
+    if (id) list[0].postMessage({ open: id });
+  }));
 });

@@ -5,1272 +5,154 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Tasks">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b1238">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css?v=20">
 <title>Tasks</title>
-<style>
-:root {
-  color-scheme: dark;
-  --bg:#0c0d11; --text:#f2f2f5; --muted:#9ca0aa;
-  --glass:rgba(255,255,255,.06); --glass-strong:rgba(255,255,255,.12); --edge:rgba(255,255,255,.11);
-  --accent:#0a84ff; --accent-ink:#ffffff; --danger:#ff8f86;
-  --serif: ui-serif, "New York", Georgia, "Times New Roman", serif;
-  --navh:64px; --composer-h:60px;
-}
-* { box-sizing:border-box; }
-html { -webkit-text-size-adjust:100%; }
-body { margin:0; min-height:100dvh; font-family:-apple-system, system-ui, sans-serif; font-size:16px; color:var(--text);
-  background:
-    radial-gradient(900px 520px at 15% -10%, rgba(201,184,255,.16), transparent 60%),
-    radial-gradient(700px 480px at 110% 105%, rgba(120,190,255,.12), transparent 55%),
-    var(--bg);
-  background-attachment: fixed; -webkit-tap-highlight-color:transparent; }
-button { touch-action:manipulation; font-family:inherit; }
-header { padding:calc(18px + env(safe-area-inset-top)) 22px 10px; font-family:var(--serif); font-size:30px; font-weight:500; letter-spacing:-0.02em; }
-main { padding:0 14px calc(var(--navh) + var(--composer-h) + 70px + env(safe-area-inset-bottom)); }
-.view { display:none; }
-.view.active { display:block; }
-
-/* Floating glass tab bar */
-nav { position:fixed; left:12px; right:12px; bottom:calc(10px + env(safe-area-inset-bottom)); height:var(--navh);
-  display:flex; gap:4px; padding:6px; border-radius:24px; background:rgba(22,23,30,.72); border:1px solid var(--edge);
-  -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%); }
-nav button { flex:1; min-height:52px; border:0; border-radius:18px; background:none; font-size:14px; color:var(--muted); }
-nav button.active { color:var(--text); background:var(--glass-strong); font-weight:600; }
-
-/* Chat */
-#messages { display:flex; flex-direction:column; gap:8px; min-height:60vh; padding-top:8px; }
-.msg { max-width:80%; padding:10px 15px; border-radius:20px; font-size:16px; line-height:1.35; word-wrap:break-word; }
-.msg.user { align-self:flex-end; background:var(--accent); color:var(--accent-ink); border-bottom-right-radius:6px; }
-.msg.bot { align-self:flex-start; background:var(--glass); border:1px solid var(--edge); color:var(--text); border-bottom-left-radius:6px;
-  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); }
-.tag { font-size:13px; color:var(--muted); align-self:flex-end; margin:0 8px 4px 0; }
-
-/* Composer as a floating glass pill */
-.composer { position:fixed; left:12px; right:12px; bottom:calc(var(--navh) + 18px + env(safe-area-inset-bottom)); min-height:var(--composer-h);
-  display:flex; align-items:flex-end; gap:8px; padding:8px; border-radius:30px; background:rgba(22,23,30,.78); border:1px solid var(--edge);
-  -webkit-backdrop-filter:blur(22px); backdrop-filter:blur(22px); }
-.composer textarea { flex:1; min-height:44px; max-height:120px; resize:none; border:0; outline:none; background:transparent; color:var(--text);
-  padding:11px 12px; font-size:16px; line-height:1.3; font-family:inherit; }
-.composer textarea::placeholder { color:var(--muted); }
-.composer button { border:0; border-radius:999px; background:var(--accent); color:var(--accent-ink); min-height:44px; min-width:64px; padding:0 18px; font-size:16px; font-weight:600; }
-
-/* Cards and forms */
-.card { background:var(--glass); border:1px solid var(--edge); border-radius:20px; padding:14px 16px; margin:10px 0;
-  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); }
-.row { display:flex; gap:8px; align-items:center; }
-input[type=text], input[type=datetime-local], input[type=time] { width:100%; padding:12px 14px; border:1px solid var(--edge); border-radius:14px;
-  font-size:16px; background:rgba(255,255,255,.05); color:var(--text); font-family:inherit; }
-input:focus, textarea:focus { border-color:rgba(10,132,255,.8); outline:none; }
-button.primary { background:var(--accent); color:var(--accent-ink); border:0; border-radius:999px; min-height:48px; padding:12px 18px; font-size:16px; font-weight:600; width:100%; }
-button.ghost, label.ghost { display:inline-flex; align-items:center; justify-content:center; min-height:44px; background:var(--glass-strong); border:0; border-radius:999px;
-  padding:10px 16px; font-size:15px; color:var(--text); cursor:pointer; }
-button.ghost:disabled { opacity:.35; cursor:default; }
-button.danger { min-height:44px; min-width:44px; background:none; color:var(--danger); border:0; font-size:15px; padding:10px 12px; }
-.muted { color:var(--muted); font-size:14px; }
-.task-title { font-weight:600; font-size:16px; }
-.hidden { display:none; }
-
-/* Tasks tab: each status has a heading and a matching edge colour, never colour alone */
-.section-title { font-family:var(--serif); font-size:21px; font-weight:500; margin:24px 6px 6px; }
-summary.section-title { min-height:44px; padding:10px 0; cursor:pointer; }
-.task-doing { border-left:4px solid #4f9dff; }
-.task-todo { border-left:4px solid #8d93a6; }
-.task-done { border-left:4px solid #4fd39b; }
-.task-done .task-title { color:var(--muted); text-decoration:line-through; }
-#pushNotice { width:100%; margin-bottom:6px; border:1px solid var(--accent); }
-#pushNotice.hidden { display:none; }
-
-/* Board: tinted status columns */
-.board { display:grid; grid-template-columns:1fr; gap:12px; }
-@media (min-width:700px) { .board { grid-template-columns:repeat(3,1fr); } }
-.col { border-radius:22px; padding:14px 12px 8px; border:1px solid var(--edge); min-height:120px; }
-.col-todo  { background:rgba(150,160,190,.09); }
-.col-doing { background:rgba(120,170,255,.12); }
-.col-done  { background:rgba(120,220,180,.10); }
-.col h3 { margin:2px 4px 10px; font-family:var(--serif); font-weight:500; font-size:19px; }
-.col .card { margin:8px 0; background:rgba(12,13,17,.45); }
-.card-actions { display:flex; justify-content:space-between; margin-top:8px; gap:6px; }
-
-/* Focus and motion */
-button:focus-visible, label:focus-within, input:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition:none !important; animation:none !important; scroll-behavior:auto !important; }
-}
-</style>
 </head>
 <body>
-<header>Tasks</header>
-<main>
+<div id="sky" aria-hidden="true"></div>
 
-  <!-- CHAT (home) -->
-  <section id="view-chat" class="view active">
-    <button class="ghost hidden" id="pushNotice">Notifications are off. Turn them on</button>
-    <div id="messages" role="log" aria-live="polite" aria-label="Conversation"></div>
-    <form class="composer" id="chatForm" autocomplete="off">
-      <textarea id="chatInput" rows="1" placeholder="Add a task or reply" aria-label="Message"></textarea>
-      <button type="submit">Send</button>
-    </form>
-  </section>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="ringFill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--ring1)"/><stop offset="1" style="stop-color:var(--ring2)"/></linearGradient>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M12 4c5 0 9 3.2 9 7.3s-4 7.3-9 7.3c-1 0-2-.1-2.9-.4L4.5 20l1.1-3.6C4 15.1 3 13.3 3 11.3 3 7.2 7 4 12 4z"/></symbol>
+    <symbol id="i-tasks" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8.3 12.3l2.6 2.6 4.8-5.4"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="4.6" height="15" rx="1.8"/><rect x="9.7" y="4.5" width="4.6" height="10" rx="1.8"/><rect x="15.9" y="4.5" width="4.6" height="12.5" rx="1.8"/></symbol>
+    <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  </defs>
+</svg>
 
-  <!-- TASKS -->
-  <section id="view-tasks" class="view">
-    <div class="card">
-      <input type="text" id="newTitle" placeholder="New task" aria-label="Task title">
-      <div style="margin-top:8px">
-        <input type="datetime-local" id="newAt" aria-label="Reminder time (optional)">
+<div id="app">
+  <header>
+    <div><p id="dateLine"></p><h1 id="heading">Tasks</h1></div>
+    <button class="pill" id="weekBtn">This week</button>
+  </header>
+
+  <main>
+    <section id="view-chat" class="view active" aria-label="Chat">
+      <div id="glance" class="glass blur">
+        <div class="top">
+          <div id="ring" role="img"><svg viewBox="0 0 68 68"><circle cx="34" cy="34" r="30"/><circle class="bar" cx="34" cy="34" r="30"/></svg><b></b></div>
+          <div><h2 id="glanceHead"></h2><p id="glanceSub"></p></div>
+        </div>
+        <div id="glanceTasks" class="strip"></div>
       </div>
-      <div style="margin-top:10px">
-        <button class="primary" id="addBtn">Add task</button>
+      <div id="messages" class="scroll" role="log" aria-live="polite" aria-label="Conversation"></div>
+      <div id="dock">
+        <button class="pill main" id="pushNotice" hidden>Notifications are off. Turn them on</button>
+        <div id="quick" class="strip" aria-label="Quick replies"></div>
+        <form id="chatForm" class="glass blur" autocomplete="off">
+          <textarea id="chatInput" rows="1" placeholder="Add a task or reply" aria-label="Message"></textarea>
+          <button id="send" type="submit" aria-label="Send"><svg class="icon"><use href="#i-up"/></svg></button>
+        </form>
       </div>
-    </div>
-    <div id="allList"></div>
-  </section>
+    </section>
 
-  <!-- BOARD -->
-  <section id="view-board" class="view">
-    <div class="board" id="board"></div>
-  </section>
-
-  <!-- SETTINGS -->
-  <section id="view-settings" class="view">
-    <div class="card">
-      <label class="muted" for="dailyTime">Morning check-in</label>
-      <div class="row" style="margin-top:8px">
-        <input type="time" id="dailyTime" style="flex:1" aria-label="Morning check-in time">
-        <label class="row" style="white-space:nowrap"><input type="checkbox" id="dailyOn"> On</label>
+    <section id="view-tasks" class="view" aria-label="Tasks">
+      <div class="scroll">
+        <div class="strip filters" aria-label="Filter by client"></div>
+        <button class="pill main wide" id="newBtn" style="margin-top:10px">New task</button>
+        <div id="allList"></div>
       </div>
-    </div>
+    </section>
 
-    <div class="card">
-      <label class="row" style="min-height:44px"><input type="checkbox" id="aiOn"> Use AI to read messages</label>
-      <div class="muted">Sends your message, recent chat and task names to Cloudflare Workers AI.</div>
-    </div>
+    <section id="view-board" class="view" aria-label="Board">
+      <div class="strip filters" style="margin:0 0 8px" aria-label="Filter by client"></div>
+      <div id="board"></div>
+    </section>
 
-    <div class="card">
-      <div class="muted" id="notifStatus">Checking notifications…</div>
-      <button class="primary" id="enableBtn" style="margin-top:10px">Enable notifications</button>
-      <button class="ghost" id="testBtn" style="margin-top:8px;width:100%">Send a test notification</button>
-    </div>
-
-    <div class="card">
-      <div class="row" style="justify-content:space-between">
-        <button class="ghost" id="exportBtn">Export backup</button>
-        <label class="ghost">Import backup<input type="file" id="importFile" accept="application/json" class="hidden"></label>
+    <section id="view-settings" class="view" aria-label="Settings">
+      <div class="scroll">
+        <div class="group glass">
+          <h2>Notifications</h2>
+          <p id="notifStatus">Checking…</p>
+          <div class="row"><button class="pill main" id="enableBtn">Enable notifications</button><button class="pill" id="testBtn">Send a test</button></div>
+          <label class="switch">Morning list <input type="checkbox" id="dailyOn"></label>
+          <label class="field">Morning list time <input type="time" id="dailyTime"></label>
+        </div>
+        <div class="group glass">
+          <h2>Background</h2>
+          <div class="skies" id="skies"></div>
+        </div>
+        <div class="group glass">
+          <h2>Clients</h2>
+          <p>Tasks that mention a client are grouped under it.</p>
+          <label class="field">One name per line <textarea id="clients" rows="5"></textarea></label>
+        </div>
+        <div class="group glass">
+          <h2>Private key</h2>
+          <p id="keyStatus"></p>
+          <div class="row"><input class="text" id="keyInput" aria-label="Private key" placeholder="Paste key" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="pill" id="keyBtn">Save key</button></div>
+          <button class="pill" id="copyKey">Copy key for another device</button>
+        </div>
+        <div class="group glass">
+          <h2>Reading messages</h2>
+          <label class="switch">Use AI to read messages <input type="checkbox" id="aiOn"></label>
+          <p>Sends your message, recent chat, task names and client names to Cloudflare Workers AI.</p>
+        </div>
+        <div class="group glass">
+          <h2>Backup</h2>
+          <p>Your full list, chat and notes are stored on this device. Export a backup before removing the Home Screen icon.</p>
+          <div class="row"><button class="pill" id="exportBtn">Export backup</button><label class="pill">Import backup<input type="file" id="importFile" accept="application/json" hidden></label></div>
+        </div>
       </div>
-      <div class="muted" style="margin-top:8px">Tasks are stored on this iPhone. Export a backup before removing the Home Screen icon.</div>
+    </section>
+  </main>
+
+  <div id="toast" role="status" hidden><span></span><button class="pill"></button></div>
+
+  <nav class="glass blur" aria-label="Main">
+    <button data-view="chat" aria-current="page"><svg class="icon"><use href="#i-chat"/></svg>Chat</button>
+    <button data-view="tasks"><svg class="icon"><use href="#i-tasks"/></svg>Tasks</button>
+    <button data-view="board"><svg class="icon"><use href="#i-board"/></svg>Board</button>
+    <button data-view="settings"><svg class="icon"><use href="#i-set"/></svg>Settings</button>
+  </nav>
+</div>
+
+<dialog id="sheet" class="glass blur" aria-label="Task">
+  <div class="grab"></div>
+  <form class="stack" id="taskForm">
+    <label class="field">Task <textarea id="fTitle" rows="2" required></textarea></label>
+    <div class="row strip" id="fStatus" role="group" aria-label="Status"></div>
+    <div class="row strip" id="fSnooze"><button type="button" class="pill" data-snooze="hour">Remind in 1 hour</button><button type="button" class="pill" data-snooze="tomorrow">Remind tomorrow</button></div>
+    <div class="two">
+      <label class="field">Client <select id="fClient"></select></label>
+      <label class="field">Repeats <select id="fRepeat"><option value="">Never</option><option value="daily">Every day</option><option value="weekdays">Weekdays</option><option value="weekly">Every week</option><option value="monthly">Every month</option></select></label>
     </div>
-  </section>
-
-</main>
-
-<nav aria-label="Main">
-  <button class="active" data-view="chat" aria-current="page">Chat</button>
-  <button data-view="tasks">Tasks</button>
-  <button data-view="board">Board</button>
-  <button data-view="settings">Settings</button>
-</nav>
-
-<script src="config.js"></script>
-<script>
-const KEY = 'reminder-app-v1';
-const STATUSES = [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']];
-const HELP = "Send a task, e.g. \"Call Sam at 3pm\" or \"Send report by 20th\".\n" +
-  "Replies: WOC orders done · done for today · banner in progress\n" +
-  "later · remind me tomorrow · move banner to Friday\n" +
-  "undo · reopen WOC orders · list · delete pay rent\n" +
-  "Start with \"add\" to save anything as a task. Put daily or weekly in the name to repeat it.";
-
-let state = loadState();
-let syncTimer = null;
-let pushOn = null; // unknown until checked
-
-function loadState() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.tasks)) return normalize(s);
-  } catch (e) {}
-  return normalize({ tasks: [] });
-}
-
-function normalize(s) {
-  s.tasks = s.tasks.filter(t => t && typeof t.title === 'string').map(t => ({
-    ...t, id: String(t.id || Math.random().toString(36).slice(2)).replace(/[^\w-]/g, ''),
-    status: ['todo', 'doing', 'done'].includes(t.status) ? t.status : 'todo'
-  }));
-  s.chat = Array.isArray(s.chat) ? s.chat : [];
-  s.daily = s.daily && s.daily.time ? s.daily : { time: '09:00', on: true };
-  return s;
-}
-
-function save() {
-  localStorage.setItem(KEY, JSON.stringify(state));
-  render();
-  scheduleSync();
-}
-
-const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const byTime = (a, b) => (a.at || '9999') < (b.at || '9999') ? -1 : (a.at || '9999') > (b.at || '9999') ? 1 : 0;
-const statusLabel = s => (STATUSES.find(x => x[0] === s) || [])[1] || s;
-const openTasks = () => state.tasks.filter(t => t.status !== 'done').sort(byTime);
-const sameDay = (iso, d) => !!iso && new Date(iso).toDateString() === d.toDateString();
-const isToday = iso => sameDay(iso, new Date());
-const isTomorrow = iso => { const d = new Date(); d.setDate(d.getDate() + 1); return sameDay(iso, d); };
-
-function fmt(iso) {
-  return iso ? new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'No reminder';
-}
-function timeOnly(iso) {
-  return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
-
-// ---------- Chat ----------
-function addMsg(role, text) {
-  const m = { role, text, tag: '' };
-  state.chat.push(m);
-  state.chat = state.chat.slice(-120);
-  localStorage.setItem(KEY, JSON.stringify(state));
-  renderChat();
-  return m;
-}
-
-function renderChat() {
-  const box = document.getElementById('messages');
-  box.innerHTML = state.chat.map(m =>
-    `<div class="msg ${m.role}">${esc(m.text).replace(/\n/g, '<br>')}</div>` +
-    (m.tag ? `<div class="tag">${esc(m.tag)}</div>` : '')).join('');
-  scrollChat();
-}
-
-function scrollChat() {
-  if (window.scrollTo && document.getElementById('view-chat').classList.contains('active'))
-    window.scrollTo(0, document.documentElement.scrollHeight);
-}
-
-function summarize(tags) {
-  const counts = {};
-  tags.forEach(t => counts[t] = (counts[t] || 0) + 1);
-  return Object.entries(counts).map(([k, v]) => v > 1 ? `${k} ×${v}` : k).join(' · ');
-}
-
-// ---------- Matching tasks by name ----------
-const STOP = new Set(['the', 'a', 'an', 'for', 'of', 'and', 'to', 'is', 'are', 'on', 'my', 'task']);
-const words = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ')
-  .filter(w => w && !STOP.has(w)).map(w => w.length > 3 ? w.replace(/s$/, '') : w);
-
-const nameKey = s => words(s).filter(w => w !== 'daily').join(' ');
-const splitNames = s => s.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
-
-// The open tasks named by "A and B", when every part is one of them.
-function severalNamed(text, list) {
-  const parts = splitNames(text);
-  if (parts.length < 2 || list.some(t => nameKey(t.title) === nameKey(text))) return [];
-  const each = parts.map(p => matches(p, list));
-  return each.every(f => f.length === 1) ? [...new Set(each.map(f => f[0]))] : [];
-}
-
-// All tasks in `list` that the query could mean. An exact name wins over a partial one.
-function matches(query, list) {
-  const q = words(query);
-  if (!q.length) return [];
-  const exact = list.filter(t => nameKey(t.title) === nameKey(query));
-  if (exact.length) return exact;
-  return list.filter(t => {
-    const title = words(t.title);
-    return q.every(w => title.some(x => x === w || (w.length >= 4 && x.startsWith(w))));
-  });
-}
-
-// With no name, only act on the reminder just sent, or on the single task in progress.
-function currentTask() {
-  const open = openTasks();
-  const prompted = open.find(t => t.id === state.lastPromptId);
-  if (prompted) return prompted;
-  const doing = open.filter(t => t.status === 'doing');
-  return doing.length === 1 ? doing[0] : null;
-}
-
-function applyStatus(t, status) {
-  t.status = status;
-  if (status === 'done') { t.prompted = true; t.doneAt = Date.now(); }
-}
-
-const names = list => list.slice(0, 4).map(t => '"' + t.title + '"').join(' or ');
-
-// "Reports: A, B, C" with only A done: keep B and C open.
-function splitList(t, query) {
-  const m = t.title.match(/^([^:;]{2,30}):\s*([^;]+)$/);
-  if (!m) return null;
-  const items = m[2].split(/\s*(?:,|\band\b)\s*/i).filter(Boolean);
-  const head = words(m[1]);
-  const q = words(query).filter(w => !head.includes(w));
-  if (items.length < 2 || !q.length) return null;
-  const hit = items.filter(it => words(it).every(w => q.includes(w)) || q.every(w => words(it).includes(w)));
-  const covered = q.every(w => hit.some(it => words(it).includes(w)));
-  if (!hit.length || hit.length === items.length || !covered) return null;
-  t.title = m[1] + ': ' + items.filter(it => !hit.includes(it)).join(', ');
-  const done = m[1] + ': ' + hit.join(', ');
-  state.tasks.push({ id: uid(), title: done, at: null, status: 'done', prompted: true, doneAt: Date.now() });
-  return 'Still open: ' + t.title + '.';
-}
-
-function splitPair(t, query) {
-  const note = (t.title.match(/\s*\([^)]*\)\s*$/) || [''])[0];
-  const halves = t.title.slice(0, t.title.length - note.length).split(/\s+and\s+/i);
-  const q = words(query);
-  if (halves.length !== 2 || halves.some(h => words(h).length < 2) || !q.length) return null;
-  const inHalf = halves.map(h => q.every(w => words(h).includes(w)));
-  if (inHalf[0] === inHalf[1]) return null;
-  const i = inHalf[0] ? 0 : 1;
-  const done = cleanTitle(halves[i]);
-  t.title = cleanTitle(halves[1 - i]) + note;
-  state.tasks.push({ id: uid(), title: done, at: null, status: 'done', prompted: true, doneAt: Date.now() });
-  return 'Done: ' + done + '. Still open: ' + t.title + '.';
-}
-
-function finishOne(t, query, status, tag) {
-  state.lastTouchedId = t.id;
-  if (status === 'done') {
-    const rest = splitList(t, query) || splitPair(t, query);
-    if (rest) return { tag, reply: rest };
-  }
-  applyStatus(t, status);
-  return { tag };
-}
-
-function setStatus(query, status, tag) {
-  query = (query || '').trim();
-  const open = openTasks();
-  if (!query) {
-    const t = currentTask();
-    if (t) { applyStatus(t, status); return { tag }; }
-    state.ask = { status, tag };
-    return { tag: '', reply: 'Which one? Send its name.' };
-  }
-  let found = matches(query, open);
-  if (found.length === 1) return finishOne(found[0], query, status, tag);
-  // "Gourami, Power Learning done": try each name on its own.
-  const parts = splitNames(query);
-  if (!found.length && parts.length > 1) {
-    const each = parts.map(p => matches(p, open));
-    if (each.every(f => f.length === 1)) {
-      each.forEach(f => applyStatus(f[0], status));
-      return { tag };
-    }
-  }
-  if (found.length > 1) {
-    state.ask = { status, tag };
-    return { tag: '', reply: 'Which one: ' + names(found) + '?' };
-  }
-  if (matches(query, state.tasks).some(t => t.status === 'done')) return { tag: '', reply: 'Already done.' };
-  return { tag: '', reply: 'No open task matches "' + query + '". To save it as new, start with "add".' };
-}
-
-function snoozeUntil(date) {
-  const t = currentTask() || openTasks().find(x => x.id === state.lastTouchedId);
-  if (!t) {
-    state.ask = { when: date.toISOString() };
-    return { tag: '', reply: 'Which one? Send its name.' };
-  }
-  return remindAt(t, date);
-}
-
-function remindAt(t, date) {
-  t.at = date.toISOString();
-  t.prompted = false;
-  t.followedUp = false;
-  state.lastPromptId = t.id;
-  return { tag: 'Snoozed', reply: 'Back ' + fmt(t.at) + '.' };
-}
-const snooze = ms => snoozeUntil(new Date(Date.now() + ms));
-
-function clearToday() {
-  const now = Date.now();
-  const due = openTasks().filter(t => repeatOf(t) === 'daily' || (t.at && (isToday(t.at) || Date.parse(t.at) <= now)));
-  due.forEach(t => applyStatus(t, 'done'));
-  return { tag: due.length ? 'Done for today' : '', reply: due.length ? '' : 'Nothing was due today.' };
-}
-
-function deleteTask(query) {
-  let found = matches(query, openTasks());
-  if (!found.length) found = matches(query, state.tasks);
-  if (found.length > 1) return { tag: '', reply: 'Which one: ' + names(found) + '? Send delete and the full name.' };
-  if (!found.length) return { tag: '', reply: 'No task matches "' + query.trim() + '". To save it as new, start with "add".' };
-  state.tasks = state.tasks.filter(x => x.id !== found[0].id);
-  return { tag: 'Deleted' };
-}
-
-function listOpen() {
-  const open = openTasks();
-  if (!open.length) return 'Nothing open.';
-  return open.map(t => '- ' + t.title + (t.at ? ' (' + fmt(t.at) + ')' : '')).join('\n');
-}
-
-// ---------- Repeating tasks ----------
-function repeatOf(t) {
-  if (/\b(daily|every ?day)\b/i.test(t.title)) return 'daily';
-  if (/\b(weekly|every week)\b/i.test(t.title)) return 'weekly';
-  return null;
-}
-
-// A repeating task that was ticked off comes back the next day or week.
-function rollover() {
-  const now = new Date();
-  let changed = false;
-  for (const t of state.tasks) {
-    const every = repeatOf(t);
-    if (!every || t.status !== 'done' || !t.doneAt) continue;
-    const since = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(t.doneAt).setHours(0, 0, 0, 0)) / 86400e3);
-    if (since < (every === 'daily' ? 1 : 7)) continue;
-    t.status = 'todo';
-    delete t.doneAt;
-    if (t.at) {
-      const old = new Date(t.at);
-      const next = new Date(now);
-      next.setHours(old.getHours(), old.getMinutes(), 0, 0);
-      t.at = next.toISOString();
-      t.prompted = false;
-      t.followedUp = false;
-    }
-    changed = true;
-  }
-  return changed;
-}
-
-// ---------- Dates and times ----------
-function durationMs(n, unit) {
-  const u = unit.toLowerCase();
-  if (u.startsWith('w')) return n * 7 * 86400e3;
-  if (u.startsWith('d')) return n * 86400e3;
-  if (u.startsWith('h')) return n * 3600e3;
-  return n * 60e3;
-}
-
-const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-const PREFIX = '(?:\\b(?:by|on|due)\\s+(?:the\\s+)?)';
-
-// Parse a date and time out of the text. Returns { when: Date|null, rest: string }.
-function parseWhen(text) {
-  let s = text;
-  const now = new Date();
-  const take = re => {
-    const m = s.match(re);
-    if (m) s = s.replace(m[0], ' ');
-    return m;
-  };
-
-  let m = take(/\bin\s+(\d+)\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\b/i);
-  if (m) return { when: new Date(now.getTime() + durationMs(Number(m[1]), m[2])), rest: s };
-
-  const date = new Date(now);
-  let hasDate = false;
-  let hour = null;
-  let min = 0;
-  const addDays = n => { date.setDate(date.getDate() + n); hasDate = true; };
-  const setDay = (day, month, year) => {
-    const d = new Date(now);
-    if (month === null) {
-      d.setDate(1);
-      if (day < now.getDate()) d.setMonth(d.getMonth() + 1);
-    } else {
-      d.setMonth(month, 1);
-    }
-    d.setDate(day);
-    if (year) d.setFullYear(Number(year));
-    // A date from the last week is a passed deadline, not next year's.
-    else if (month !== null && d < new Date(now.getTime() - 7 * 86400e3)) d.setFullYear(d.getFullYear() + 1);
-    date.setTime(d.getTime());
-    hasDate = true;
-  };
-
-  if (take(/\bday after tomorrow\b/i)) addDays(2);
-  else if (take(/\btomorrow\s+(morning)\b/i)) { addDays(1); hour = 9; }
-  else if (take(/\btomorrow\s+afternoon\b/i)) { addDays(1); hour = 15; }
-  else if (take(/\btomorrow\s+(evening)\b/i)) { addDays(1); hour = 18; }
-  else if (take(/\btomorrow\s+night\b/i)) { addDays(1); hour = 20; }
-  else if (take(/\btomorrow\b(?!')/i)) addDays(1);
-  else if (take(/\btonight\b/i)) { hour = 20; hasDate = true; }
-  else if (take(/\bthis\s+evening\b/i)) { hour = 18; hasDate = true; }
-  else if (take(/\bnext\s+week\b/i)) addDays(7);
-
-  if (!hasDate) {
-    if ((m = take(new RegExp(PREFIX + '?\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MONTH + '\\b(?:,?\\s+(20\\d\\d)\\b)?', 'i'))) && Number(m[1]) <= 31)
-      setDay(Number(m[1]), MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()), m[3]);
-    else if ((m = take(new RegExp(PREFIX + '?\\b' + MONTH + '\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(20\\d\\d)\\b)?', 'i'))) && Number(m[2]) <= 31)
-      setDay(Number(m[2]), MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()), m[3]);
-    else if ((m = take(new RegExp(PREFIX + '(\\d{1,2})(?:st|nd|rd|th)\\b', 'i'))) && Number(m[1]) <= 31)
-      setDay(Number(m[1]), null);
-    else if ((m = take(new RegExp('\\b(?:by|on|next|this)\\s+(' + DAYS.join('|') + ')\\b', 'i')) ||
-                  take(new RegExp('\\b(' + DAYS.join('|') + ')\\s*$', 'i'))))
-      addDays((DAYS.indexOf(m[1].toLowerCase()) - now.getDay() + 7) % 7 || 7);
-  }
-  if (take(/\btoday\b(?!')/i)) hasDate = true;
-
-  m = s.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i) || s.match(/\bat\s+(\d{1,2})(?:[:.](\d{2}))?\b/i) ||
-      s.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
-  if (m && Number(m[1]) <= 23 && Number(m[2] || 0) <= 59) {
-    let h = Number(m[1]);
-    const ap = m[3] ? m[3].toLowerCase() : null;
-    if (ap === 'pm' && h < 12) h += 12;
-    if (ap === 'am' && h === 12) h = 0;
-    if (!ap && h >= 1 && h <= 7) h += 12; // "at 3" means 3pm
-    hour = h;
-    min = Number(m[2] || 0);
-    s = s.replace(m[0], ' ').replace(/\bat\s*(?=\s|$)/i, ' ');
-  }
-
-  if (!hasDate && hour === null) return { when: null, rest: s };
-  date.setHours(hour === null ? 9 : hour, min, 0, 0);
-  if (!hasDate && date <= now) date.setDate(date.getDate() + 1);
-  // "today" with no time, after 9am: remind in an hour instead of in the past.
-  if (hour === null && date <= now) date.setTime(now.getTime() + 3600e3);
-  return { when: date, rest: s };
-}
-
-function cleanTitle(s) {
-  let t = s.replace(/\s+/g, ' ').trim();
-  t = t.replace(/^(remind me to|remind me|i need to|need to|please)\s+/i, '');
-  t = t.replace(/^to\s+/i, '');
-  t = t.replace(/\s+(at|on|by|due)\s*$/i, '').trim();
-  return t.charAt(0).toUpperCase() + t.slice(1);
-}
-
-// Names of tasks already listed: offer to tick them off.
-function confirmDone(list) {
-  state.ask = { status: 'done', tag: 'Done', ids: list.map(t => t.id) };
-  return { tag: '', reply: 'Already on your list: ' + list.map(t => t.title).join(', ') + '. Mark done? Say yes.' };
-}
-
-function addTask(text) {
-  const { when, rest } = parseWhen(text);
-  const title = cleanTitle(rest);
-  if (!title || /^remind( me)?$/i.test(title)) return { tag: '', reply: 'What should I call it?' };
-  const same = openTasks().find(t => nameKey(t.title) === nameKey(title));
-  if (same) {
-    if (!when) return confirmDone([same]);
-    same.at = when.toISOString();
-    same.prompted = false;
-    same.followedUp = false;
-    return { tag: 'Updated', reply: 'Reminder ' + fmt(same.at) + '.' };
-  }
-  const passed = when && when <= new Date();
-  const id = uid();
-  state.lastAddedId = id;
-  state.tasks.push({ id, title, at: when && !passed ? when.toISOString() : null, status: 'todo', prompted: false });
-  if (passed) return { tag: 'Added', reply: 'That time has passed. Send a new one.' };
-  return {
-    tag: 'Added',
-    reply: when ? 'Reminder ' + fmt(when.toISOString()) + '.' : 'No reminder. Add a time to get one.'
-  };
-}
-
-// ---------- Acknowledgements and follow-ups ----------
-// "yess", "okk" and "thankss" are still yes, ok and thanks.
-const squash = x => x.toLowerCase().replace(/(.)\1+/g, '$1').replace(/\s+/g, ' ').trim();
-const YES = new Set(['yes', 'yea', 'yeah', 'yep', 'yup', 'ya', 'sure', 'ok', 'okay', 'done', 'yes done', 'correct', 'mark done', 'mark it done', 'mark them done'].map(squash));
-const ACK = new Set([...YES, ...['k', 'thanks', 'thank you', 'thx', 'ty', 'hi', 'hello', 'hey', 'no', 'nope', 'cool', 'great', 'good', 'nice', 'noted', 'got it', 'alright', 'all good', 'perfect', 'fine', 'good morning', 'morning', 'good night'].map(squash)]);
-const FINISHED = '(?:done|finished|completed|published|sent|submitted|posted|uploaded|launched|delivered|paid|shared|approved|live)';
-const LEFT = '(?:left|pending|remaining|not done)';
-
-// A line that is only a date or time, such as "By 15 Dec 4pm".
-function timeOnlyLine(line) {
-  const p = parseWhen(line);
-  const rest = p.rest.replace(/\b(by|at|on|due|for|it|that|this|remind|me|set|a|reminder|time|is|the)\b/gi, ' ').replace(/[\s,.]+/g, '');
-  return p.when && !rest ? p.when : null;
-}
-
-function setTime(when) {
-  const t = openTasks().find(x => x.id === state.lastAddedId);
-  if (!t) return { tag: '', reply: 'Which task is that for? Send the name with the time.' };
-  if (when <= new Date()) return { tag: '', reply: 'That time has passed. Send a new one for ' + t.title + '.' };
-  t.at = when.toISOString();
-  t.prompted = false;
-  t.followedUp = false;
-  return { tag: 'Updated', reply: 'Reminder ' + fmt(t.at) + ' for ' + t.title + '.' };
-}
-
-// "8ish ads are published, NYE is left": one part finished, one still open.
-function partDone(line) {
-  const m = line.match(new RegExp('^(.+?)\\s+(?:(?:is|are|has been|have been|was|were)\\s+)?(?:also\\s+)?' + FINISHED +
-    '\\b[\\s,;.]*(?:but\\s+|and\\s+)?(.+?)\\s+(?:(?:is|are)\\s+)?(?:still\\s+)?' + LEFT + '$', 'i'));
-  if (!m) return null;
-  const finished = matches(m[1], openTasks());
-  if (finished.length !== 1) return { tag: '', reply: 'Which task is that? Send its name with done.' };
-  const t = finished[0];
-  if (!matches(m[2], [t]).length) {
-    applyStatus(t, 'done');
-    return { tag: 'Done', reply: 'Still open: ' + m[2] + '.' };
-  }
-  // Both halves are in one task: split it at "and".
-  const halves = t.title.split(/\s+and\s+/i);
-  const open = halves.length === 2 ? halves.findIndex(h => matches(m[2], [{ title: h }]).length) : -1;
-  if (open < 0) {
-    t.title += ' (' + m[2] + ' left)';
-    return { tag: 'Noted', reply: 'Kept open: ' + t.title + '.' };
-  }
-  const doneTitle = cleanTitle(halves[1 - open]);
-  t.title = cleanTitle(halves[open]);
-  state.tasks.push({ id: uid(), title: doneTitle, at: null, status: 'done', prompted: true, doneAt: Date.now() });
-  return { tag: 'Done', reply: 'Done: ' + doneTitle + '. Still open: ' + t.title + '.' };
-}
-
-function logDone(text) {
-  if (matches(text, state.tasks).some(t => t.status === 'done')) return { tag: '', reply: 'Already done.' };
-  state.tasks.push({ id: uid(), title: cleanTitle(text), at: null, status: 'done', prompted: true, doneAt: Date.now() });
-  return { tag: 'Done', reply: 'It was not on your list, so I added it to Done.' };
-}
-
-function reopen(t) {
-  t.status = 'todo';
-  delete t.doneAt;
-  state.lastTouchedId = t.id;
-  return { tag: 'Reopened' };
-}
-
-function undo() {
-  if (!state.undo) return { tag: '', reply: 'Nothing to undo.' };
-  state.tasks = JSON.parse(state.undo);
-  return { tag: 'Undone' };
-}
-
-// Corrections, changes and other phrasings that are not new tasks. Returns null if none fit.
-function other(line) {
-  let m;
-  if (/^(undo|undo that|revert)$/i.test(line)) return undo();
-  if ((m = line.match(/^(?:reopen|re-open|unmark|not done)\s*:?\s+(.+)$/i))) {
-    const found = matches(m[1], state.tasks.filter(t => t.status === 'done'));
-    if (found.length === 1) return reopen(found[0]);
-  }
-  if ((m = line.match(/^(?:all|everything)(?:\s+(?:is|are))?\s+done(?:\s+(?:except|but)\s+(.+))?$/i))) {
-    const skip = m[1] ? matches(m[1], openTasks()) : [];
-    if (m[1] && !skip.length) return { tag: '', reply: 'Which one should stay open? Send its full name.' };
-    const list = openTasks().filter(t => !skip.includes(t));
-    if (!list.length) return { tag: '', reply: 'Nothing open.' };
-    state.ask = { status: 'done', tag: 'Done', ids: list.map(t => t.id) };
-    return { tag: '', reply: 'Mark ' + list.length + ' done?\n' + list.map(t => '- ' + t.title).join('\n') + '\nSay yes.' };
-  }
-  if ((m = line.match(/^(?:move|change|shift|reschedule|postpone|push|remind me (?:about|of|for))\s+(.+)$/i))) {
-    const p = parseWhen(m[1]);
-    const name = p.rest.replace(/\s+/g, ' ').trim().replace(/(\s+(to|till|until|at|on|by|for))+$/i, '');
-    const found = p.when ? matches(name, openTasks()) : [];
-    if (found.length === 1) return remindAt(found[0], p.when);
-  }
-  if ((m = line.match(/^(?:not required|not needed|skip|cancel(?:led)?)(?:\s+today)?\s*:?\s+(.+)$/i)) && matches(m[1], openTasks()).length)
-    return setStatus(m[1], 'done', 'Cancelled');
-  if ((m = line.match(/^(.+?)\s+(?:(?:is|got|are)\s+)?over$/i)) && matches(m[1], openTasks()).length)
-    return setStatus(m[1], 'done', 'Done');
-  // "I have published the 8ish ads"
-  if ((m = line.match(new RegExp('^(?:i|we)(?:[\'’]ve| have)?\\s+(?:just\\s+|already\\s+)?' + FINISHED + '\\s+(?:the\\s+)?(.+)$', 'i'))))
-    return matches(m[1], openTasks()).length ? setStatus(m[1], 'done', 'Done') : logDone(m[1]);
-  // "Report done public"
-  if (!/^(need|remind|get|make sure|have to|want|ensure|to)\b/i.test(line) &&
-      (m = line.match(/^(.+?)\s+(?:done|completed|finished)\s+(?!(?:for|by|at|on|today|tomorrow)\b)(.+)$/i)) &&
-      matches(m[1] + ' ' + m[2], openTasks()).length === 1)
-    return setStatus(m[1] + ' ' + m[2], 'done', 'Done');
-  return null;
-}
-
-// ---------- One line of user input -> { tag, reply } ----------
-function handleLine(raw) {
-  let line = raw.replace(/^\s*[-•*]\s+/, '').replace(/[\s.!,;✅✔️👍]+$/u, '').trim();
-  line = line.replace(/\b(compelted|complted|compleated|completd|complet|dnoe|doen|donee+)\b/gi, 'done')
-    .replace(/\b(ho\s?ga?ya|ho\s?gya)\b/gi, 'done');
-  // "Yes the due one is done" means "the due one is done".
-  if (!ACK.has(squash(line))) line = line.replace(/^(?:(?:yes+|yeah|yep|ok(?:ay)?|also|and|so)\b[\s,]+)+/i, '');
-  const lower = line.toLowerCase();
-  const ask = state.ask;
-  state.ask = null;
-  let m;
-
-  if (ask && ask.ids && YES.has(squash(line))) {
-    openTasks().filter(t => ask.ids.includes(t.id)).forEach(t => applyStatus(t, ask.status));
-    return { tag: ask.tag };
-  }
-  if (!line) return { tag: /[👍✅✔]/u.test(raw) ? 'Noted' : '' };
-  if ((m = line.match(/^(?:please\s+)?(?:(?:add|create|new)\s+(?:(?:a|an|one)\s+)?(?:new\s+)?(?:task|reminder)(?:\s+(?:for|to))?|add|new task|task)\s*[:-]?\s+(.+)$/i)))
-    return addTask(m[1]);
-  if (/^(help|\?)$/.test(lower)) return { tag: '', reply: HELP };
-  if (/^(list|show|tasks|open|today|pending|(show|list)( me)?( my| the)?( open| pending)? (tasks|list)|what('?s| is) (pending|left|open|due|on today|today))\s*\??$/.test(lower))
-    return { tag: '', reply: listOpen() };
-  if (ACK.has(squash(line)) && !/\bdone$/i.test(line)) return { tag: 'Noted' };
-
-  // Snooze the reminder just sent.
-  if (/^(later|snooze|not yet|remind me later|remind later|remind me again)$/.test(lower)) return snooze(3600e3);
-  if ((m = line.match(/^(?:(?:remind(?: me)?(?: again)?|later|snooze)\s+)?in\s+(\d+)\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)$/i)))
-    return snooze(durationMs(Number(m[1]), m[2]));
-  if ((m = line.match(/^(?:remind(?: me)?(?: again)?|later|snooze(?: until| till)?)\s+(.+)$/i))) {
-    const p = parseWhen(m[1]);
-    if (p.when && !p.rest.trim()) return snoozeUntil(p.when);
-  }
-
-  if (/^(all )?(done|finished|completed) (for today|today|today only)$/i.test(line)) return clearToday();
-
-  const extra = other(line);
-  if (extra) return extra;
-
-  const when = timeOnlyLine(line);
-  if (when) return setTime(when);
-
-  const part = partDone(line);
-  if (part) return part;
-
-  // Cancelled or dropped.
-  if ((m = line.match(/^(.+?)\s+(?:(?:is|are|was|has been)\s+)?(not required|not needed|cancell?ed|cancel|dropped)$/i)))
-    return setStatus(m[1], 'done', 'Cancelled');
-
-  // Still open: "X isn't launched yet", "X not done".
-  if (/(\bnot|n['’]t)\s+(yet\s+)?(done|finished|completed?|launched|live|ready|sent|published)\b/i.test(line) || /(\bnot|n['’]t)\b.*\byet$/i.test(line))
-  {
-    const subject = line.split(/\s+(?:is\s+|are\s+|has\s+|have\s+|was\s+)?(?:not\b|isn['’]t\b|aren['’]t\b|hasn['’]t\b|haven['’]t\b)/i)[0];
-    const open = matches(subject, openTasks());
-    if (open.length === 1) state.lastTouchedId = open[0].id;
-    const done = open.length ? [] : matches(subject, state.tasks.filter(t => t.status === 'done'));
-    return done.length === 1 ? reopen(done[0]) : { tag: 'Still open' };
-  }
-
-  // In progress.
-  if ((m = line.match(/^(.+?)\s+(?:(?:is|are)\s+)?(?:still\s+)?(in progress|in process|in (?:the )?making|ongoing|being done|started)$/i)))
-    return setStatus(m[1], 'doing', 'Doing');
-  if ((m = line.match(/^(doing|start|starting|started|working on)\b\s*(.*)$/i))) {
-    if (m[2] && !matches(m[2], openTasks()).length) return addTask(line);
-    return setStatus(m[2], 'doing', 'Doing');
-  }
-
-  // Done: "done X", "done with X", "X done", "X is completed for today".
-  if (/\?$/.test(line) && /\b(done|finished|completed|marked|ticked)\b/i.test(line)) {
-    const about = line.replace(/\?$/, '').replace(/\b(is|are|was|were|has|have|been|did|you|it|that|this|them|all|mark|marked|tick|ticked|as|done|finished|completed|off|yet)\b/gi, ' ').trim();
-    const found = about ? matches(about, state.tasks) : [];
-    if (found.length === 1) {
-      const t = found[0];
-      if (t.status === 'done') return { tag: '', reply: 'Yes, ' + t.title + ' is done.' };
-      state.ask = { status: 'done', tag: 'Done', ids: [t.id] };
-      return { tag: '', reply: 'Not yet. Mark ' + t.title + ' done? Say yes.' };
-    }
-    state.ask = { status: 'done', tag: 'Done' };
-    return { tag: '', reply: openTasks().length ? 'Still open:\n' + listOpen() + '\nSend the names to tick off.' : 'Yes, nothing is open.' };
-  }
-  if ((m = line.match(/^(done|finished|completed?)\b\s*:?\s*(.*)$/i))) {
-    const query = m[2].replace(/^(with|the)\s+/i, '').replace(/\s+(for today|today|now|already)$/i, '');
-    if (/^complete$/i.test(m[1]) && query && !matches(query, openTasks()).length) return addTask(line);
-    return setStatus(query, 'done', 'Done');
-  }
-  if ((m = line.match(/^(.+?)\s+(done|finished|completed|complete)(?:\s+(?:for today|for now|today|now|already|also|too))*$/i))) {
-    const query = m[1].replace(/(\s+(is|are|was|were|has been|have been|got|all|also|both))+$/i, '')
-      .replace(/^(i(['’]ve| have)?\s+)/i, '').replace(/^(it|that|this)$/i, '');
-    return setStatus(query, 'done', 'Done');
-  }
-  // "8ish ads are published" reports finished work, unless it is phrased as something to do.
-  if (!/^(need|remind|get|make sure|have to|want|ensure|to)\b/i.test(line) &&
-      (m = line.match(new RegExp('^(.+?)\\s+(?:(?:is|are|has been|have been|was|were|got)\\s+)?(?:(?:also|now|all)\\s+)?' + FINISHED + '(?:\\s+(?:today|now|also|too))*$', 'i')))) {
-    if (matches(m[1], openTasks()).length) return setStatus(m[1], 'done', 'Done');
-    return logDone(line);
-  }
-  if ((m = line.match(new RegExp('^(.+?)\\s+(?:(?:is|are)\\s+)?(?:still\\s+)?' + LEFT + '$', 'i'))) && matches(m[1], openTasks()).length)
-    return { tag: 'Still open' };
-  if ((m = line.match(/^(delete|remove)\s+(.+)$/i))) return deleteTask(m[2]);
-
-  // Names sent after "Which one?" or a question about done
-  if (ask && ask.when && matches(line, openTasks()).length === 1) return remindAt(matches(line, openTasks())[0], new Date(ask.when));
-  if (ask && !ask.ids && !ask.when && (matches(line, openTasks()).length || severalNamed(line, openTasks()).length))
-    return setStatus(line, ask.status, ask.tag);
-
-  // Questions and chat are not tasks.
-  if (/\?$/.test(line) || /^(you|u|why|what|how|did|does|can you|could you|it['’]?s|that['’]?s|this is|i already|i have already|already)\b/i.test(line))
-    return { tag: '', reply: 'Not added. To save it as a task, start with "add".' };
-
-  const listed = severalNamed(line, openTasks());
-  if (listed.length) return confirmDone(listed);
-  return addTask(line);
-}
-
-// Entries saved by earlier versions that were chat, not tasks. Runs once.
-function repair() {
-  if (state.repaired) return;
-  state.repaired = true;
-  const junk = t => /\bdone for$/i.test(t.title) || /^you have it\b/i.test(t.title);
-  const clean = state.tasks.filter(t => !junk(t));
-  const offer = new Set();
-  const kept = clean.filter(t => {
-    const named = severalNamed(t.title, openTasks().filter(x => x !== t && !junk(x)));
-    named.forEach(x => offer.add(x));
-    return !named.length;
-  });
-  const removed = state.tasks.length - kept.length;
-  state.tasks = kept;
-  if (removed) {
-    let text = 'Removed ' + removed + (removed === 1 ? ' entry that was' : ' entries that were') + ' not a task.';
-    if (offer.size) {
-      state.ask = { status: 'done', tag: 'Done', ids: [...offer].map(t => t.id) };
-      text += ' Mark ' + [...offer].map(t => t.title).join(' and ') + ' done? Say yes.';
-    }
-    state.chat.push({ role: 'bot', text, tag: '' });
-  }
-  localStorage.setItem(KEY, JSON.stringify(state));
-}
-
-function repair2() {
-  if (state.repaired2) return;
-  state.repaired2 = true;
-  const junk = t => ACK.has(squash(t.title)) || /^20\d\d$/.test(t.title) || new RegExp('\\b' + FINISHED + '\\b.*\\b' + LEFT + '$', 'i').test(t.title);
-  const before = state.tasks.length;
-  state.tasks = state.tasks.filter(t => !junk(t));
-  const notes = [];
-  const removed = before - state.tasks.length;
-  if (removed) notes.push('Removed ' + removed + (removed === 1 ? ' entry that was' : ' entries that were') + ' not a task.');
-  for (const t of state.tasks) {
-    const m = t.title.match(/^a (?:task|reminder) (?:for|to) (.+)$/i);
-    if (!m) continue;
-    t.title = cleanTitle(m[1]);
-    state.lastAddedId = t.id;
-    notes.push('Renamed one to ' + t.title + '. Send a time if you want a reminder.');
-  }
-  if (notes.length) state.chat.push({ role: 'bot', text: notes.join(' '), tag: '' });
-  localStorage.setItem(KEY, JSON.stringify(state));
-}
-
-// ---------- AI reading of messages (Cloudflare Workers AI) ----------
-// The phrase rules above stay as the fallback when the AI cannot be reached.
-const pad = n => String(n).padStart(2, '0');
-const localStamp = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const useAI = () => !!CONFIG.API_BASE && state.ai !== false && typeof fetch === 'function' && navigator.onLine !== false;
-
-// Commands with one fixed meaning do not need the AI.
-function fixedCommand(line) {
-  if (/^(help|\?|list|undo)$/i.test(line) || (state.ask && state.ask.ids && YES.has(squash(line)))) return true;
-  // "ok" or "thanks" needs no AI, unless it answers a question.
-  const last = [...state.chat].reverse().find(m => m.role === 'bot');
-  return ACK.has(squash(line)) && !/\?/.test(last ? last.text : '');
-}
-
-async function askAI(message, history) {
-  const shown = [...openTasks(), ...state.tasks.filter(t => t.status === 'done').slice(-10)].slice(0, 60);
-  const now = new Date();
-  const res = await fetch(CONFIG.API_BASE + '/interpret', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    signal: AbortSignal.timeout(12000),
-    body: JSON.stringify({
-      message: message.slice(0, 1500),
-      now: now.toLocaleDateString('en-GB', { weekday: 'long' }) + ' ' + localStamp(now),
-      tasks: shown.map((t, i) => ({ n: i + 1, title: t.title.slice(0, 140), status: t.status, when: t.at ? localStamp(new Date(t.at)) : '' })),
-      chat: history.map(m => ({ role: m.role, text: m.text.slice(0, 300) }))
-    })
-  });
-  if (!res.ok) throw new Error('AI ' + res.status);
-  return { ...(await res.json()), shown };
-}
-
-// Apply the AI's actions, checking each one against the real task list.
-function applyActions({ actions, reply, shown }) {
-  const tags = [];
-  const notes = [];
-  const time = w => {
-    const d = w ? new Date(w) : null;
-    if (!d || isNaN(d)) return null;
-    if (d <= new Date()) { notes.push('That time has passed. Send a new one.'); return null; }
-    return d.toISOString();
-  };
-  // Do not add a "done" copy of a task the same answer is already ticking off.
-  const ticked = actions.filter(a => a.type === 'status' && shown[a.task - 1]).map(a => nameKey(shown[a.task - 1].title));
-  for (const a of actions) {
-    const t = shown[a.task - 1] && state.tasks.find(x => x.id === shown[a.task - 1].id);
-    const title = cleanTitle(String(a.title || '').slice(0, 200));
-    if (a.type === 'add' && title) {
-      if (a.status === 'done' && ticked.includes(nameKey(title))) continue;
-      if (openTasks().some(x => nameKey(x.title) === nameKey(title))) continue;
-      const done = a.status === 'done';
-      const id = uid();
-      const at = done ? null : time(a.when);
-      state.tasks.push({ id, title, at, status: done ? 'done' : 'todo', prompted: done, ...(done ? { doneAt: Date.now() } : {}) });
-      if (!done) state.lastAddedId = id;
-      tags.push(done ? 'Done' : 'Added');
-      if (at) notes.push('Reminder ' + fmt(at) + '.');
-    } else if (!t) {
-      continue;
-    } else if (a.type === 'status' && ['todo', 'doing', 'done'].includes(a.status)) {
-      if (t.status === a.status) continue;
-      applyStatus(t, a.status);
-      if (a.status !== 'done') delete t.doneAt;
-      state.lastTouchedId = t.id;
-      tags.push({ todo: 'Reopened', doing: 'Doing', done: 'Done' }[a.status]);
-    } else if (a.type === 'remind') {
-      const at = time(a.when);
-      if (!at) continue;
-      t.at = at; t.prompted = false; t.followedUp = false;
-      state.lastTouchedId = t.id;
-      tags.push('Updated');
-      notes.push('Reminder ' + fmt(at) + '.');
-    } else if (a.type === 'rename' && title) {
-      t.title = title;
-      state.lastTouchedId = t.id;
-      tags.push('Updated');
-    } else if (a.type === 'delete') {
-      state.tasks = state.tasks.filter(x => x.id !== t.id);
-      tags.push('Deleted');
-    }
-  }
-  return { tags, reply: [reply, ...notes.filter(n => !(reply || '').includes(n))].filter(Boolean).join('\n') };
-}
-
-let queue = Promise.resolve();
-
-// A message can hold several lines, e.g. "WOC orders done" on each line.
-function handleText(raw) {
-  const lines = raw.split(/\n+/).map(l => l.trim()).filter(Boolean);
-  if (!lines.length) return;
-  const text = lines.join('\n');
-  if (!useAI() || fixedCommand(text)) return runRules(addMsg('user', text), lines);
-  const history = state.chat.slice(-6);
-  const userMsg = addMsg('user', text);
-  // One at a time, so a quick second message sees the result of the first.
-  queue = queue.then(async () => {
-    let result;
-    try {
-      result = await askAI(text, history);
-    } catch (e) {
-      console.warn('AI unavailable, using rules', e);
-      return runRules(userMsg, lines);
-    }
-    const before = JSON.stringify(state.tasks);
-    const { tags, reply } = applyActions(result);
-    if (JSON.stringify(state.tasks) !== before) state.undo = before;
-    state.ask = null;
-    userMsg.tag = summarize(tags);
-    save();
-    if (reply) addMsg('bot', reply);
-    else if (!tags.length) addMsg('bot', 'Noted.');
-  }).catch(e => console.error(e));
-}
-
-function runRules(userMsg, lines) {
-  const tags = [];
-  const replies = [];
-  const parts = lines.flatMap(l => {
-    const segs = l.split(/\s*[,;]\s*/);
-    return segs.length > 1 && segs.every(x => /\b(done|completed|finished)$/i.test(x)) ? segs : [l];
-  });
-  const before = JSON.stringify(state.tasks);
-  for (const line of parts) {
-    const r = handleLine(line);
-    if (r.tag) tags.push(r.tag);
-    if (r.reply) replies.push(r.reply);
-  }
-  if (JSON.stringify(state.tasks) !== before) state.undo = before;
-  userMsg.tag = summarize(tags);
-  save();
-  for (const r of replies) addMsg('bot', r);
-}
-
-// Time-based messages: reminders, follow-ups, morning list, evening preview.
-function checkDue() {
-  const now = Date.now();
-  const d = new Date();
-  const mins = d.getHours() * 60 + d.getMinutes();
-  let changed = rollover();
-
-  for (const t of state.tasks) {
-    if (t.status === 'done' || !t.at) continue;
-    if (!t.prompted && Date.parse(t.at) <= now) {
-      t.prompted = true;
-      t.promptedAt = now;
-      t.followedUp = false;
-      state.lastPromptId = t.id;
-      changed = true;
-      addMsg('bot', 'Reminder: ' + t.title + '. Reply done, doing or later.');
-    } else if (t.prompted && !t.followedUp && t.promptedAt && now - t.promptedAt > 3 * 3600e3) {
-      t.followedUp = true;
-      changed = true;
-      addMsg('bot', 'Still open: ' + t.title + '. Done?');
-    }
-  }
-
-  const [h, mi] = state.daily.time.split(':').map(Number);
-  if (state.daily.on && mins >= h * 60 + mi && state.lastDaily !== d.toDateString()) {
-    state.lastDaily = d.toDateString();
-    const open = openTasks();
-    addMsg('bot', open.length === 0 ? 'Morning. Nothing open.'
-      : open.length === 1 ? 'Morning. Just ' + open[0].title + ' today.'
-      : 'Morning. Today:\n' + open.map(t => '- ' + t.title).join('\n'));
-    if (pushOn === false) addMsg('bot', 'Notifications are off, so this did not reach your lock screen. Turn them on in Settings.');
-    changed = true;
-  }
-
-  if (mins >= 20 * 60 + 30 && state.lastEvening !== d.toDateString()) {
-    state.lastEvening = d.toDateString();
-    const tom = openTasks().filter(t => isTomorrow(t.at));
-    addMsg('bot', tom.length
-      ? 'Tomorrow: ' + tom.map(t => t.title + ' at ' + timeOnly(t.at)).join(', ') + '.'
-      : 'Tomorrow: nothing fixed.');
-    changed = true;
-  }
-
-  if (changed) save();
-}
-
-// ---------- Tasks and board ----------
-// The buttons say what will happen to the task.
-const ACTIONS = {
-  todo: [['doing', 'Start'], ['done', 'Mark done']],
-  doing: [['done', 'Mark done'], ['todo', 'Not started']],
-  done: [['todo', 'Reopen']]
-};
-
-function taskRow(t) {
-  const buttons = ACTIONS[t.status].map(([to, label]) =>
-    `<button class="ghost" aria-label="${label}: ${esc(t.title)}" onclick="setTask('${t.id}', '${to}')">${label}</button>`).join('');
-  return `<div class="card task-${t.status}">
-    <div class="task-title">${esc(t.title)}</div>
-    ${t.at && t.status !== 'done' ? `<div class="muted">${fmt(t.at)}</div>` : ''}
-    <div class="card-actions"><div class="row">${buttons}</div>
-      <button class="danger" aria-label="Delete ${esc(t.title)}" onclick="removeTask('${t.id}')">Delete</button></div>
-  </div>`;
-}
-
-let showDone = false;
-
-// The Tasks tab: what is being worked on first, then what is waiting, then finished work folded away.
-function taskList() {
-  if (!state.tasks.length) return '<div class="muted">No tasks yet. Add one above or send it in Chat.</div>';
-  const of = status => state.tasks.filter(t => t.status === status).sort(byTime);
-  const section = (status, title, empty) => {
-    const items = of(status);
-    return `<h2 class="section-title section-${status}">${title} (${items.length})</h2>` +
-      (items.map(taskRow).join('') || `<div class="muted">${empty}</div>`);
-  };
-  const done = of('done').reverse();
-  return section('doing', 'In progress', 'Nothing started. Tap Start on a task below.') +
-    section('todo', 'To do', 'Nothing waiting.') +
-    `<details ${showDone ? 'open' : ''} ontoggle="showDone = this.open">
-      <summary class="section-title section-done">Done (${done.length})</summary>${done.map(taskRow).join('')}</details>`;
-}
-
-function setTask(id, status) {
-  const t = state.tasks.find(x => x.id === id);
-  if (!t) return;
-  applyStatus(t, status);
-  if (status !== 'done') delete t.doneAt;
-  save();
-}
-
-function cardHtml(t) {
-  const i = STATUSES.findIndex(s => s[0] === t.status);
-  return `<div class="card">
-    <div class="task-title">${esc(t.title)}</div>
-    <div class="muted">${t.at ? fmt(t.at) : 'No reminder'}</div>
-    <div class="card-actions">
-      <button class="ghost" aria-label="Move ${esc(t.title)} back" onclick="move('${t.id}', -1)" ${i === 0 ? 'disabled' : ''}>Back</button>
-      <button class="danger" aria-label="Delete ${esc(t.title)}" onclick="removeTask('${t.id}')">Delete</button>
-      <button class="ghost" aria-label="Move ${esc(t.title)} forward" onclick="move('${t.id}', 1)" ${i === STATUSES.length - 1 ? 'disabled' : ''}>Next</button>
+    <div class="two" id="onceFields">
+      <label class="field">Due date <input type="date" id="fDue"></label>
+      <label class="field">Reminder <input type="datetime-local" id="fAt"></label>
     </div>
-  </div>`;
-}
+    <div class="two" id="repeatFields">
+      <label class="field" id="fWeekdayBox">On <select id="fWeekday"></select></label>
+      <label class="field" id="fMonthdayBox">Day of month <input type="number" id="fMonthday" min="1" max="31" inputmode="numeric"></label>
+      <label class="field">Remind at <input type="time" id="fTime"></label>
+    </div>
+    <label class="field">Notes and links <textarea id="fNotes" rows="3"></textarea></label>
+    <div class="links" id="fLinks"></div>
+    <button class="pill main wide">Save task</button>
+    <div class="row" style="justify-content:space-between"><button type="button" class="pill" id="fClose">Close</button><button type="button" class="pill warn" id="fDelete">Delete task</button></div>
+  </form>
+</dialog>
 
-function render() {
-  document.getElementById('allList').innerHTML = taskList();
-  document.getElementById('board').innerHTML = STATUSES.map(([s, label]) => {
-    const items = state.tasks.filter(t => t.status === s).sort(byTime);
-    return `<div class="col col-${s}"><h3>${label} <span class="muted">(${items.length})</span></h3>
-      ${items.map(cardHtml).join('') || '<div class="muted">Nothing here.</div>'}</div>`;
-  }).join('');
-  document.getElementById('dailyTime').value = state.daily.time;
-  document.getElementById('dailyOn').checked = !!state.daily.on;
-  document.getElementById('aiOn').checked = state.ai !== false;
-  renderChat();
-}
+<dialog id="week" class="glass blur" aria-label="This week">
+  <div class="grab"></div>
+  <div class="stack">
+    <h2 class="section" style="margin:0">This week</h2>
+    <pre id="summaryText"></pre>
+    <div class="row"><button class="pill main" id="copyWeek">Copy summary</button><button class="pill" id="closeWeek">Close</button></div>
+  </div>
+</dialog>
 
-function addFromForm() {
-  const title = document.getElementById('newTitle').value.trim();
-  if (!title) return;
-  const local = document.getElementById('newAt').value;
-  state.tasks.push({ id: uid(), title, at: local ? new Date(local).toISOString() : null, status: 'todo', prompted: false });
-  document.getElementById('newTitle').value = '';
-  document.getElementById('newAt').value = '';
-  save();
-}
-
-function move(id, dir) {
-  const t = state.tasks.find(x => x.id === id);
-  if (!t) return;
-  const i = STATUSES.findIndex(s => s[0] === t.status) + dir;
-  if (i < 0 || i >= STATUSES.length) return;
-  applyStatus(t, STATUSES[i][0]);
-  save();
-}
-
-function removeTask(id) {
-  if (!confirm('Delete this task?')) return;
-  state.tasks = state.tasks.filter(t => t.id !== id);
-  save();
-}
-
-// ---------- Sync reminders to the server (for push notifications) ----------
-function scheduleSync() {
-  clearTimeout(syncTimer);
-  syncTimer = setTimeout(syncNow, 500);
-}
-
-async function currentSubscription() {
-  if (!('serviceWorker' in navigator)) return null;
-  const reg = await navigator.serviceWorker.getRegistration();
-  return reg ? reg.pushManager.getSubscription() : null;
-}
-
-async function syncNow() {
-  const sub = await currentSubscription();
-  if (!sub) return false;
-  const body = {
-    subscription: sub.toJSON(),
-    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    daily: state.daily.on ? { time: state.daily.time } : null,
-    open: state.tasks.filter(t => t.status !== 'done' || repeatOf(t) === 'daily').map(t => t.title),
-    reminders: state.tasks
-      .filter(t => t.status !== 'done' && t.at)
-      .map(t => ({ id: t.id, title: t.title, at: t.at }))
-  };
-  try {
-    const res = await fetch(CONFIG.API_BASE + '/subscribe', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
-    });
-    return res.ok;
-  } catch (e) { console.warn('Sync failed', e); return false; }
-}
-
-function b64ToBytes(b64) {
-  const s = (b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
-  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
-}
-
-function showPush(on, text) {
-  pushOn = on;
-  document.getElementById('notifStatus').textContent = text;
-  const notice = document.getElementById('pushNotice');
-  if (notice.classList) notice.classList.toggle('hidden', on);
-}
-
-const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const NEEDS_HOME = 'On iPhone, open this from its Home Screen icon (Share, then Add to Home Screen), then tap Enable. Needs iOS 16.4 or later.';
-
-async function refreshStatus() {
-  if (!pushSupported()) return showPush(false, NEEDS_HOME);
-  try {
-    const sub = await currentSubscription();
-    if (Notification.permission !== 'granted' || !sub) return showPush(false, 'Notifications are off. Tap Enable.');
-    if (await syncNow()) showPush(true, 'Notifications on.');
-    else showPush(false, 'Could not reach the reminder server. Tap Enable to try again.');
-  } catch (e) { showPush(false, 'Could not check notifications: ' + e.message); }
-}
-
-async function enableNotifications() {
-  if (!pushSupported()) return showPush(false, NEEDS_HOME);
-  try {
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted')
-      return showPush(false, 'Permission not granted. Allow it in iPhone Settings, Notifications, Tasks.');
-    await navigator.serviceWorker.register('sw.js');
-    const reg = await navigator.serviceWorker.ready;
-    if (!(await reg.pushManager.getSubscription())) {
-      await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(CONFIG.VAPID_PUBLIC_KEY) });
-    }
-    await refreshStatus();
-  } catch (e) { showPush(false, 'Could not turn on notifications: ' + e.message); }
-}
-
-async function testNotification() {
-  const el = document.getElementById('notifStatus');
-  try {
-    const sub = pushSupported() ? await currentSubscription() : null;
-    if (!sub) return showPush(false, pushSupported() ? 'Tap Enable first.' : NEEDS_HOME);
-    await syncNow();
-    const res = await fetch(CONFIG.API_BASE + '/test', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint })
-    });
-    const out = await res.json();
-    el.textContent = out.ok ? 'Test sent. It should appear within a minute.' : 'Test failed (' + (out.status || out.error) + ').';
-  } catch (e) { el.textContent = 'Test failed: ' + e.message; }
-}
-
-// ---------- Wiring ----------
-const chatInput = document.getElementById('chatInput');
-document.getElementById('chatForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const v = chatInput.value;
-  chatInput.value = '';
-  grow();
-  handleText(v);
-});
-function grow() {
-  if (!chatInput.style) return;
-  chatInput.style.height = 'auto';
-  chatInput.style.height = Math.min(chatInput.scrollHeight + 2, 120) + 'px';
-}
-chatInput.addEventListener('input', grow);
-const touch = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-// With a keyboard, Enter sends and Shift+Enter adds a line. On touch screens Return adds a line.
-chatInput.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch) {
-    e.preventDefault();
-    document.getElementById('chatForm').requestSubmit();
-  }
-});
-document.getElementById('addBtn').addEventListener('click', addFromForm);
-document.getElementById('enableBtn').addEventListener('click', enableNotifications);
-document.getElementById('testBtn').addEventListener('click', testNotification);
-document.getElementById('pushNotice').addEventListener('click', () => document.querySelector('nav button[data-view=settings]').click());
-document.getElementById('dailyTime').addEventListener('change', e => {
-  state.daily.time = e.target.value || '09:00'; save();
-});
-document.getElementById('aiOn').addEventListener('change', e => {
-  state.ai = e.target.checked; save();
-});
-document.getElementById('dailyOn').addEventListener('change', e => {
-  state.daily.on = e.target.checked; save();
-});
-document.getElementById('exportBtn').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'tasks-backup.json';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-});
-document.getElementById('importFile').addEventListener('change', async e => {
-  const f = e.target.files[0];
-  if (!f) return;
-  try {
-    const data = JSON.parse(await f.text());
-    if (!Array.isArray(data.tasks)) throw new Error('bad backup');
-    state = normalize(data);
-    save();
-    alert('Imported ' + data.tasks.length + ' tasks.');
-  } catch (err) {
-    alert('That file is not a valid backup.');
-  }
-  e.target.value = '';
-});
-document.querySelectorAll('nav button').forEach(btn => btn.addEventListener('click', () => {
-  document.querySelectorAll('nav button').forEach(b => {
-    b.classList.toggle('active', b === btn);
-    if (b === btn) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-  });
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + btn.dataset.view));
-  if (btn.dataset.view === 'chat') scrollChat(); else if (window.scrollTo) window.scrollTo(0, 0);
-}));
-
-// First run: a one-line greeting.
-if (state.chat.length === 0) {
-  addMsg('bot', 'Send me a task, like "Call Sam at 3pm". Type help for replies.');
-}
-repair();
-repair2();
-render();
-refreshStatus().finally(checkDue);
-setInterval(checkDue, 30000);
-// Reopening the app should catch up straight away.
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDue(); });
-</script>
+<script src="config.js?v=20"></script>
+<script src="shared.js?v=20"></script>
+<script src="core.js?v=20"></script>
+<script src="ui.js?v=20"></script>
 </body>
 </html>
