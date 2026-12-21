@@ -119,11 +119,14 @@ const lastDone = status => (a, b) => status === 'done' ? (b.doneAt || 0) - (a.do
 function drawTasks() {
   const now = new Set(todayTasks());
   const all = state.tasks.filter(shown);
-  const by = s => all.filter(t => t.status === s).sort(lastDone(s));
-  const section = (title, items, empty) => items.length || empty
-    ? `<h2 class="section">${title} <span>${items.length}</span></h2>` + (items.map(card).join('') || `<div class="empty">${empty}</div>`) : '';
+  // An overdue task sits only in Overdue, as on the Board.
+  const late = t => t.status !== 'done' && isOverdue(t);
+  const by = s => all.filter(t => t.status === s && !late(t)).sort(lastDone(s));
+  const section = (title, items, empty, cls) => items.length || empty
+    ? `<h2 class="section ${cls || ''}">${title} <span>${items.length}</span></h2>` + (items.map(card).join('') || `<div class="empty">${empty}</div>`) : '';
   const todo = by('todo'), done = by('done');
   setHtml($('allList'),
+    section('Overdue', all.filter(late).sort(byTime), 'Nothing overdue.', 'late') +
     section('In progress', by('doing'), 'Nothing started. Tap Start on a task below.') +
     section('To do', todo.filter(t => now.has(t)), 'Nothing waiting.') +
     section('Coming up', todo.filter(t => !now.has(t)), '') +
