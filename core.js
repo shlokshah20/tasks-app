@@ -116,7 +116,11 @@ function signature(t) {
 
 function save() {
   // Note when each task last changed, so follow-ups only ask about stalled ones.
+  // Remember what was deleted, so other devices delete it too. A task that came back (undo) counts as edited now.
+  const here = new Set(state.tasks.map(t => t.id));
+  for (const id of [...signatures.keys()]) if (!here.has(id)) { signatures.delete(id); if (state.key) (state.dead = state.dead || {})[id] = Date.now(); }
   for (const t of state.tasks) {
+    if (state.dead && state.dead[t.id]) { delete state.dead[t.id]; t.touched = Date.now(); }
     const sig = signature(t);
     if (signatures.get(t.id) !== sig) { if (signatures.has(t.id) || !t.touched) t.touched = Date.now(); signatures.set(t.id, sig); }
   }

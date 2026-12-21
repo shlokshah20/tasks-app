@@ -255,6 +255,7 @@ function drawSettings() {
   $('accountGroup').hidden = !auth;
   $('keyGroup').hidden = !!auth;
   $('peopleGroup').hidden = !state.key;
+  $('syncGroup').hidden = !state.key;
   if (auth) $('accountText').textContent = 'Signed in as ' + auth.user + '. Your tasks, chat and notes are stored on this device only. Signing out does not delete them.';
 }
 
@@ -282,13 +283,61 @@ function paired(key, clients) {
   localStorage.setItem(KEY, JSON.stringify(state));
   document.body.classList.remove('gated');
   render();
+  syncData();
 }
 
 // ---------- Notifications ----------
 function scheduleSync() {
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(syncNow, 1500);
+  syncTimer = setTimeout(() => { syncNow(); syncData(); }, 1500);
 }
+
+// ---------- Keeping your devices in step (owner only) ----------
+let syncing = false, syncedAt = 0;
+function syncSay(text) { const el = $('syncText'); if (el) el.textContent = text; }
+function applyRemote(r) {
+  const before = JSON.stringify([state.tasks, state.log, state.clients]);
+  const local = new Map(state.tasks.map(t => [t.id, t]));
+  state.dead = state.dead || {};
+  for (const [id, ts] of Object.entries(r.dead || {})) {
+    const t = local.get(id);
+    if (t && (t.touched || 0) <= ts) { local.delete(id); signatures.delete(id); }
+    if (!local.has(id)) state.dead[id] = Math.max(state.dead[id] || 0, ts);
+  }
+  for (const t of r.tasks || []) {
+    const mine = local.get(t.id);
+    if (!mine || (t.touched || 0) > (mine.touched || 0)) { local.set(t.id, t); signatures.set(t.id, signature(t)); }
+  }
+  state.tasks = [...local.values()];
+  const seen = new Set(state.log.map(l => l.doneAt + l.title));
+  for (const l of r.log || []) if (!seen.has(l.doneAt + l.title)) state.log.push(l);
+  const names = new Set((state.clients || []).map(c => c.toLowerCase()));
+  for (const c of r.clients || []) if (!names.has(c.toLowerCase())) (state.clients = state.clients || []).push(c);
+  for (const id of Object.keys(state.dead)) if (state.dead[id] < Date.now() - 60 * 86400e3) delete state.dead[id];
+  return before !== JSON.stringify([state.tasks, state.log, state.clients]);
+}
+async function syncData(manual) {
+  if (auth || !state.key || syncing || navigator.onLine === false) return;
+  syncing = true;
+  if (manual) syncSay('Syncing…');
+  try {
+    // The first time, keep a copy of what this device had.
+    if (!localStorage.getItem(KEY + '-presync')) localStorage.setItem(KEY + '-presync', JSON.stringify(state));
+    const res = await fetch(CONFIG.API_BASE + '/sync', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-key': state.key },
+      body: JSON.stringify({ tasks: state.tasks, dead: state.dead || {}, log: state.log, clients: state.clients || [] })
+    });
+    if (!res.ok) { syncSay(res.status === 401 ? 'The private key is not right on this device.' : 'Could not sync. Will try again.'); return; }
+    const changed = applyRemote(await res.json());
+    localStorage.setItem(KEY, JSON.stringify(state));
+    syncedAt = Date.now();
+    syncSay('Synced just now.');
+    if (changed) { render(); syncNow(); }
+  } catch (e) { syncSay('No connection. Will sync when you are back online.'); console.warn('Sync failed', e); }
+  finally { syncing = false; }
+}
+setInterval(() => { if (!document.hidden) syncData(); }, 60000);
+setInterval(() => { if (syncedAt && $('syncText') && /^Synced/.test($('syncText').textContent)) { const m = Math.round((Date.now() - syncedAt) / 60000); $('syncText').textContent = m < 1 ? 'Synced just now.' : 'Synced ' + m + ' min ago.'; } }, 30000);
 
 async function currentSubscription() {
   if (!('serviceWorker' in navigator)) return null;
@@ -631,6 +680,8 @@ if (!state.key && !auth) {
 setInterval(sendMisses, 60000);
 setTimeout(sendMisses, 4000);
 setTimeout(() => loadPeople(true), 2500);
+setTimeout(() => syncData(), 1200);
+$('syncBtn').onclick = () => syncData(true);
 if (!state.chat.length) addMsg('bot', 'Send me a task, like "Call Sam at 3pm" or "Invoice every Monday". Type help for more.');
 chatMoved = true;
 drawNow();
@@ -640,7 +691,7 @@ $('messages').addEventListener('scroll', () => { const b = $('messages'); atEnd 
 new ResizeObserver(() => { if (atEnd) $('messages').scrollTop = $('messages').scrollHeight; }).observe($('messages'));
 checkDue();
 setInterval(checkDue, 30000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkDue(); render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkDue(); render(); syncData(); } });
 
 function openFromLink() {
   const m = location.hash.match(/^#task=([\w-]+)$/);
