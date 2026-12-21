@@ -549,7 +549,7 @@ function drawPeople() {
   const waiting = people.filter(p => p.status === 'pending').length;
   document.querySelector('nav [data-view="settings"]').classList.toggle('dot', waiting > 0);
   $('peopleText').textContent = people.length ? (waiting ? waiting + ' waiting for approval.' : 'Nobody is waiting.') : 'Nobody has asked for access yet.';
-  setHtml($('peopleList'), people.map(p => `<div class="person"><div><b>${esc(p.name)}</b><br><small>${{ pending: 'Waiting for approval, asked ' + when(p.created), approved: 'Has access, last signed in ' + when(p.lastLogin), rejected: 'Declined' }[p.status]}</small></div>
+  setHtml($('peopleList'), people.map(p => `<div class="person"><div><b>${esc(p.name)}</b><br><small>${{ pending: 'Waiting for approval, asked ' + when(p.created), approved: p.lastLogin ? 'Has access, last signed in ' + when(p.lastLogin) : 'Has access, has not signed in yet', rejected: 'Declined' }[p.status]}</small></div>
     <div class="row">${p.status === 'approved'
       ? `<button class="pill" data-pact="reset" data-pname="${esc(p.name)}">New password</button><button class="pill warn" data-pact="remove" data-pname="${esc(p.name)}">Remove</button>`
       : `<button class="pill main" data-pact="approve" data-pname="${esc(p.name)}">Approve</button>` + (p.status === 'pending' ? `<button class="pill warn" data-pact="reject" data-pname="${esc(p.name)}">Decline</button>` : `<button class="pill warn" data-pact="remove" data-pname="${esc(p.name)}">Remove</button>`)}</div></div>`).join(''));
