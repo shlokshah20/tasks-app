@@ -76,6 +76,29 @@ function normalize(s) {
     }
     s.v = 2;
   }
+  if (s.v < 3) {
+    // Earlier versions saved "NYE packages change deadline to Monday" as a second task. Merge such copies into the original.
+    const open = s.tasks.filter(t => t.status !== 'done');
+    const key = t => words(t.title).join(' ');
+    const drop = new Set();
+    for (const a of open) {
+      if (drop.has(a)) continue;
+      for (const b of open) {
+        if (a === b || drop.has(b)) continue;
+        const ka = key(a), kb = key(b);
+        const same = ka && ka === kb;
+        const folded = ka && kb !== ka && (' ' + kb + ' ').includes(' ' + ka + ' ') && CHANGE_WORDS.test(b.title);
+        if (!same && !folded) continue;
+        for (const f of ['at', 'due', 'notes', 'client']) if (b[f] && (folded || !a[f])) a[f] = b[f];
+        drop.add(b);
+      }
+    }
+    if (drop.size) {
+      s.tasks = s.tasks.filter(t => !drop.has(t));
+      s.chat.push({ role: 'bot', text: 'Merged ' + drop.size + ' duplicate task' + (drop.size > 1 ? 's' : '') + ': ' + [...drop].map(t => t.title).join(', ') + '.', tag: '' });
+    }
+    s.v = 3;
+  }
   delete s.lastDaily; delete s.lastEvening; delete s.repaired; delete s.repaired2;
   return s;
 }
@@ -447,7 +470,7 @@ const PREFIX = '(?:\\b(?:by|on|due)\\s+(?:the\\s+)?)';
 function parseWhen(text) {
   let s = text;
   const now = new Date();
-  const deadline = /\b(?:by|due|before)\b/i.test(text);
+  const deadline = /\b(?:by|due|before|deadline)\b/i.test(text);
   const take = re => {
     const m = s.match(re);
     if (m) s = s.replace(m[0], ' ');
@@ -547,8 +570,9 @@ function addTask(text) {
   const p = parseWhen(r.rest);
   const title = cleanTitle(p.rest);
   if (!title || /^remind( me)?$/i.test(title)) return { tag: '', reply: 'What should I call it?' };
-  const same = openTasks().find(t => nameKey(t.title) === nameKey(title));
-  if (same && !p.when && !r.repeat) return confirmDone([same]);
+  const same = openTasks().find(t => nameKey(t.title) === nameKey(title)) || existingFor(title);
+  if (same && !p.when && !r.repeat && nameKey(same.title) === nameKey(title)) return confirmDone([same]);
+  if (same && !p.when && !r.repeat) return { tag: '', reply: 'Which date for ' + same.title + '?' };
   const passed = p.when && p.when <= new Date();
   const t = same || { id: uid(), title, at: null, due: null, repeat: null, client: null, status: 'todo', touched: Date.now() };
   if (!same) state.tasks.push(t);
@@ -632,6 +656,40 @@ function undo() {
   return { tag: 'Undone' };
 }
 
+// A repeating task ends for good: it stops coming back and is marked done.
+function stopRepeating(t) {
+  t.repeat = null;
+  t.at = null;
+  if (t.status !== 'done') applyStatus(t, 'done');
+  state.lastTouchedId = t.id;
+}
+
+// The task name in "stop the recurring task for X" and similar wording, or null.
+function stopQuery(line) {
+  let m;
+  if ((m = line.match(/^(?:please\s+)?(?:stop|end|cancel|drop|remove|delete|turn off|no more)\s+(?:the\s+)?(?:recurring|repeating|repeat|daily|weekly|monthly)\b\s*(.*?)(?:[.;!]\s+.*)?$/i)) && m[1]) return m[1];
+  if ((m = line.match(/^(?:please\s+)?(?:stop|end|cancel)\s+(?:the\s+)?(.+?)\s+(?:recurring|repeating|repeat|daily|weekly|monthly|reminders?)(?:[.;!]\s+.*)?$/i))) return m[1];
+  if ((m = line.match(/^stop (?:reminding me|the reminders?)\s+(?:about|for|of|on)\s+(.+?)(?:[.;!]\s+.*)?$/i))) return m[1];
+  return null;
+}
+
+// "stop the recurring task for orders"
+function stopRepeatingNamed(query) {
+  query = query.replace(/\b(the|task|tasks|recurring|repeating|reminders?|for|of|about|me|my)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  const found = matches(query, state.tasks.filter(t => t.repeat));
+  if (found.length === 1) { stopRepeating(found[0]); return { tag: 'Stopped', reply: found[0].title + ' will not come back.' }; }
+  if (found.length > 1) return { tag: '', reply: 'Which one: ' + names(found) + '?' };
+  return { tag: '', reply: 'No repeating task matches "' + query + '".' };
+}
+
+// A new title that is an open task plus words like "remind" or "change deadline" is a change to that task.
+const CHANGE_WORDS = /\b(remind|reminder|deadline|due|change|move|reschedule|postpone|snooze|awaiting|approval)\b/i;
+function existingFor(title) {
+  if (!CHANGE_WORDS.test(title)) return null;
+  const t = ' ' + words(title).join(' ') + ' ';
+  return openTasks().find(x => { const k = words(x.title).join(' '); return k && t.includes(' ' + k + ' ') && t.trim() !== k; }) || null;
+}
+
 // Corrections, changes and other phrasings that are not new tasks. Returns null if none fit.
 function other(line) {
   let m;
@@ -648,6 +706,8 @@ function other(line) {
     state.ask = { status: 'done', tag: 'Done', ids: list.map(t => t.id) };
     return { tag: '', reply: 'Mark ' + list.length + ' done?\n' + list.map(t => '- ' + t.title).join('\n') + '\nSay yes.' };
   }
+  const stopping = stopQuery(line);
+  if (stopping) return stopRepeatingNamed(stopping);
   if ((m = line.match(/^(?:move|change|shift|reschedule|postpone|push|remind me (?:about|of|for))\s+(.+)$/i))) {
     const p = parseWhen(m[1]);
     const name = p.rest.replace(/\s+/g, ' ').trim().replace(/(\s+(to|till|until|at|on|by|for))+$/i, '');
@@ -825,6 +885,7 @@ function fixedCommand(line) {
   const last = [...state.chat].reverse().find(m => m.role === 'bot');
   if (ACK.has(squash(line)) && !/\?/.test(last ? last.text : '')) return true;
   if (/^(weekly )?(summary|recap)$/i.test(line)) return true;
+  if (stopQuery(line)) return true;
   const show = line.match(/^(?:show|list)\s+(.+?)(?:\s+tasks)?$/i);
   if (show && findClient(show[1])) return true;
   return plainDone(line);
@@ -841,7 +902,11 @@ function plainDone(line) {
 let aiStatus = 0;
 
 async function askAI(message, history) {
-  const shown = [...openTasks(), ...state.tasks.filter(t => t.status === 'done').slice(-10)].slice(0, 60);
+  // Open tasks, every repeating task (even a finished one), finished tasks the message names, and the latest finished.
+  const said = new Set(words(message));
+  const finished = state.tasks.filter(t => t.status === 'done');
+  const recent = [...finished].sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 10);
+  const shown = [...new Set([...openTasks(), ...finished.filter(t => t.repeat || words(t.title).some(w => said.has(w))), ...recent])].slice(0, 60);
   const now = new Date();
   const res = await fetch(CONFIG.API_BASE + '/interpret', {
     method: 'POST',
@@ -910,6 +975,9 @@ function applyActions({ actions, reply, shown }, message = '') {
     if (a.type === 'add' && title) {
       if (a.status === 'done' && ticked.includes(nameKey(title))) continue;
       if (openTasks().some(x => nameKey(x.title) === nameKey(title))) continue;
+      // "NYE packages, change deadline to Monday" updates NYE packages, it is not a new task
+      const folded = existingFor(title);
+      if (folded) { if (schedule(folded, a)) { tags.push('Updated'); state.lastTouchedId = folded.id; } continue; }
       if (a.status === 'done') { pushDone(title, { client: findClient(a.client) }); tags.push('Done'); continue; }
       const task = { id: uid(), title, at: null, due: null, repeat: null, client: findClient(a.client), status: a.status === 'doing' ? 'doing' : 'todo', touched: Date.now() };
       if (a.notes) task.notes = String(a.notes).slice(0, 2000);
@@ -939,6 +1007,9 @@ function applyActions({ actions, reply, shown }, message = '') {
       t.title = title;
       state.lastTouchedId = t.id;
       tags.push('Updated');
+    } else if (a.type === 'stop') {
+      stopRepeating(t);
+      tags.push('Stopped');
     } else if (a.type === 'delete') {
       state.tasks = state.tasks.filter(x => x.id !== t.id);
       tags.push('Deleted');
