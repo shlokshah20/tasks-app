@@ -131,10 +131,13 @@ function drawTasks() {
 }
 
 function drawBoard() {
-  const heads = { todo: '#c9d2ff', doing: '#6cc4ff', done: '#8ff0c0' };
-  setHtml($('board'), STATUSES.map(([s, label]) => {
-    const items = state.tasks.filter(t => t.status === s && shown(t)).sort(lastDone(s)).slice(0, 60);
-    return `<div class="col" style="--head:${heads[s]}"><h2 class="section" style="margin-top:10px">${label} <span>${items.length}</span></h2>${items.map(card).join('') || '<div class="empty">Nothing here.</div>'}</div>`;
+  const heads = { overdue: '#ff7b6e', todo: '#c9d2ff', doing: '#6cc4ff', done: '#8ff0c0' };
+  // An overdue task sits only in the Overdue column, whatever its status.
+  const late = t => t.status !== 'done' && isOverdue(t);
+  const cols = [['overdue', 'Overdue', t => late(t)], ...STATUSES.map(([s, label]) => [s, label, t => t.status === s && !late(t)])];
+  setHtml($('board'), cols.map(([key, label, keep]) => {
+    const items = state.tasks.filter(t => keep(t) && shown(t)).sort(lastDone(key)).slice(0, 60);
+    return `<div class="col" style="--head:${heads[key]}"><h2 class="section" style="margin-top:10px">${label} <span>${items.length}</span></h2>${items.map(card).join('') || `<div class="empty">${key === 'overdue' ? 'Nothing overdue.' : 'Nothing here.'}</div>`}</div>`;
   }).join(''));
 }
 
