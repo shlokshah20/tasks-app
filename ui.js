@@ -2,8 +2,6 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CHECK = '<i><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></i>';
-const SKIES = { auto: 'Auto', aurora: 'Aurora', ocean: 'Ocean', dawn: 'Dawn', ember: 'Ember', forest: 'Forest' };
-const SWATCH = { aurora: '#2f63ff,#8a3ffc,#e0488f', ocean: '#0084d6,#1b4fd0,#00a99a', dawn: '#ff7a59,#b04bd8,#3e6bff', ember: '#e2553b,#8a2fb0,#e08a2c', forest: '#0f8f6a,#1f6fb0,#5c9b2f' };
 const DOTS = ['#ffd166', '#7df0ff', '#ff9fc4', '#8ff0c0', '#c9b8ff', '#ffa477', '#a8d0ff', '#e6f58b'];
 
 let view = 'chat';
@@ -38,9 +36,7 @@ function drawHeader() {
   $('dateLine').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   $('heading').textContent = view === 'chat' ? (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening')
     : { tasks: 'Tasks', board: 'Board', settings: 'Settings' }[view];
-  const sky = state.sky && state.sky !== 'auto' ? state.sky : h >= 5 && h < 11 ? 'dawn' : h >= 11 && h < 17 ? 'ocean' : h >= 17 && h < 20 ? 'ember' : 'aurora';
-  if (document.documentElement.dataset.sky !== sky) document.documentElement.dataset.sky = sky;
-  document.documentElement.toggleAttribute('data-dim', state.dim !== false);
+  document.documentElement.setAttribute('data-dim', '');
 }
 
 const tick = t => `<button class="tick ${t.status === 'doing' ? 'doing' : ''} ${t.status === 'done' ? 'on' : ''}" data-act="${t.status === 'done' ? 'reopen' : 'done'}"
@@ -251,13 +247,11 @@ function drawSettings() {
   $('dailyTime').value = state.daily.time;
   $('dailyOn').checked = !!state.daily.on;
   $('aiOn').checked = state.ai !== false;
-  $('dimOn').checked = state.dim !== false;
+  $('reportOn').checked = state.report !== false;
   if (document.activeElement !== $('clients')) $('clients').value = (state.clients || []).join('\n');
   $('keyStatus').textContent = state.key ? 'This device is paired, so it can use the AI.'
     : 'Not paired, so messages are read with simple rules. Turning on notifications on your registered phone pairs it. On any other device, paste the key here.';
   $('copyKey').hidden = !state.key;
-  setHtml($('skies'), Object.entries(SKIES).map(([k, label]) =>
-    `<button data-sky="${k}" aria-pressed="${(state.sky || 'auto') === k}"><i style="background:${k === 'auto' ? 'conic-gradient(#ff7a59,#0084d6,#8a3ffc,#e2553b,#ff7a59)' : 'linear-gradient(135deg,' + SWATCH[k] + ')'}"></i>${label}</button>`).join(''));
 }
 
 async function copy(text, done) {
@@ -303,15 +297,18 @@ async function syncNow() {
     const sub = await currentSubscription();
     if (!sub) return false;
     const recent = Date.now() - 40 * 86400e3;
+    const unsent = (state.misses || []).filter(m => !m.sent).slice(0, 30).map(m => ({ ts: m.ts, text: m.text, reply: m.reply, kind: m.kind }));
     const res = await fetch(CONFIG.API_BASE + '/subscribe', {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-key': state.key || '' },
       body: JSON.stringify({
         subscription: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
         daily: state.daily.on ? { time: state.daily.time } : null,
-        tasks: state.tasks.filter(t => t.status !== 'done' || (t.repeat && (t.doneAt || 0) > recent)).map(forSched)
+        tasks: state.tasks.filter(t => t.status !== 'done' || (t.repeat && (t.doneAt || 0) > recent)).map(forSched),
+        misses: state.report === false ? [] : unsent
       })
     });
     if (!res.ok) return res.status === 401 ? 'key' : false;
+    if (unsent.length) { unsent.forEach(m => { m.sent = true; }); localStorage.setItem(KEY, JSON.stringify(state)); }
     const out = await res.json();
     paired(out.key, out.clients);
     return true;
@@ -380,7 +377,6 @@ document.addEventListener('click', e => {
   if (d.view) go(d.view);
   else if (d.quick) { const line = d.quick; runRules(addMsg('user', line), [line]); }
   else if (d.filter !== undefined) { filter = d.filter || null; drawNow(); }
-  else if (d.sky) { state.sky = d.sky; save(); }
   else if (d.status) { editStatus = d.status; drawStatus(); }
   else if (d.snooze && editing) {
     const when = d.snooze === 'hour' ? new Date(Date.now() + 3600e3) : new Date(Sched.addDays(today(), 1) + 'T09:00');
@@ -455,7 +451,7 @@ $('keyBtn').onclick = savePrivateKey;
 $('copyKey').onclick = () => copy(state.key, 'Key copied');
 $('dailyTime').addEventListener('change', e => { state.daily.time = e.target.value || '09:00'; save(); });
 $('dailyOn').addEventListener('change', e => { state.daily.on = e.target.checked; save(); });
-$('dimOn').addEventListener('change', e => { state.dim = e.target.checked; save(); });
+$('reportOn').addEventListener('change', e => { state.report = e.target.checked; save(); });
 $('aiOn').addEventListener('change', e => { state.ai = e.target.checked; save(); });
 $('clients').addEventListener('change', e => { state.clients = [...new Set(e.target.value.split('\n').map(x => x.trim()).filter(Boolean))]; save(); });
 $('exportBtn').onclick = () => {

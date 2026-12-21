@@ -34,6 +34,7 @@ function normalize(s) {
   const now = Date.now();
   s.sent = s.sent || {};
   s.log = Array.isArray(s.log) ? s.log : [];
+  s.misses = Array.isArray(s.misses) ? s.misses : [];
   s.chat = Array.isArray(s.chat) ? s.chat : [];
   s.daily = s.daily && s.daily.time ? s.daily : { time: '09:00', on: true };
   s.tasks = s.tasks.filter(t => t && typeof t.title === 'string').map(old => {
@@ -166,6 +167,17 @@ function weeklySummary() {
       ...g.open.map(title => 'Open: ' + title)
     ].join('\n');
   }).join('\n\n');
+}
+
+// ---------- Messages the app did not understand ----------
+// Kept for the daily check, which asks what to fix. Only the message and the reply are saved.
+const MISS = /No open task matches|No repeating task|Which one|Which task|which task|Task not found|Not added|What should I call it|Which date for|Nothing was due today|couldn.t|do not understand/i;
+function noteMiss(text, reply, kind) {
+  text = String(text || '').trim().slice(0, 300);
+  if (!text) return;
+  if (state.misses.some(m => m.text === text && Date.now() - m.ts < 6 * 3600e3)) return;
+  state.misses.push({ ts: Date.now(), text, reply: String(reply || '').slice(0, 200), kind, sent: false });
+  if (state.misses.length > 100) state.misses = state.misses.slice(-100);
 }
 
 // ---------- Chat ----------
@@ -1036,6 +1048,7 @@ function handleText(raw) {
       result = await askAI(text, history);
     } catch (e) {
       console.warn('AI unavailable, using rules', e);
+      if (aiStatus >= 500) noteMiss(text, 'AI error ' + aiStatus, 'ai-error');
       setThinking(false);
       return runRules(userMsg, lines);
     }
@@ -1046,8 +1059,9 @@ function handleText(raw) {
     state.ask = null;
     userMsg.tag = summarize(tags);
     save();
+    if (!tags.length && (MISS.test(reply) || /\?\s*$/.test(reply))) noteMiss(text, reply, 'unclear');
     if (reply) addMsg('bot', reply);
-    else if (!tags.length) addMsg('bot', 'Noted.');
+    else if (!tags.length) { addMsg('bot', 'Noted.'); if (!/^(thanks|thank you|ok|okay|hi|hello)\b/i.test(text)) noteMiss(text, 'Noted (nothing changed)', 'no-action'); }
   }).catch(e => { setThinking(false); console.error(e); });
 }
 
@@ -1063,6 +1077,8 @@ function runRules(userMsg, lines) {
     const r = handleLine(line);
     if (r.tag) tags.push(r.tag);
     if (r.reply) replies.push(r.reply);
+    if (r.reply && !r.tag && MISS.test(r.reply)) noteMiss(line, r.reply, 'unclear');
+    else if (/^undo$/i.test(line)) { const prev = [...state.chat].reverse().filter(m => m.role === 'user')[1]; if (prev) noteMiss(prev.text, 'User undid it', 'undone'); }
   }
   if (JSON.stringify(state.tasks) !== before) state.undo = before;
   userMsg.tag = summarize(tags);

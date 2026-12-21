@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0b1238">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 <title>Tasks</title>
 </head>
 <body>
@@ -77,12 +77,6 @@
           <label class="field">Morning list time <input type="time" id="dailyTime"></label>
         </div>
         <div class="group glass">
-          <h2>Background</h2>
-          <div class="skies" id="skies"></div>
-          <p class="dimnote">Dark mode uses one black background. Turn it off to choose a colour.</p>
-          <label class="switch">Darker colours <input type="checkbox" id="dimOn"></label>
-        </div>
-        <div class="group glass">
           <h2>Clients</h2>
           <p>Tasks that mention a client are grouped under it.</p>
           <label class="field">One name per line <textarea id="clients" rows="5"></textarea></label>
@@ -97,6 +91,8 @@
           <h2>Reading messages</h2>
           <label class="switch">Use AI to read messages <input type="checkbox" id="aiOn"></label>
           <p>Sends your message, recent chat, task names and client names to Cloudflare Workers AI.</p>
+          <label class="switch">Share unclear messages for the daily check <input type="checkbox" id="reportOn"></label>
+          <p>When the app can't understand a message, that message and its reply are saved to your own Cloudflare account. A daily check reads them and asks you what to fix.</p>
         </div>
         <div class="group glass">
           <h2>Backup</h2>
@@ -152,9 +148,9 @@
   </div>
 </dialog>
 
-<script src="config.js?v=29"></script>
-<script src="shared.js?v=29"></script>
-<script src="core.js?v=29"></script>
-<script src="ui.js?v=29"></script>
+<script src="config.js?v=30"></script>
+<script src="shared.js?v=30"></script>
+<script src="core.js?v=30"></script>
+<script src="ui.js?v=30"></script>
 </body>
 </html>
