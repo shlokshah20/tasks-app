@@ -687,7 +687,7 @@ function stopQuery(line) {
 
 // "stop the recurring task for orders"
 function stopRepeatingNamed(query) {
-  query = query.replace(/\b(the|task|tasks|recurring|repeating|reminders?|for|of|about|me|my)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+  query = query.split(/\s*[,;]\s*/)[0].replace(/\b(the|task|tasks|recurring|repeating|reminders?|for|of|about|me|my)\b/gi, ' ').replace(/\s+/g, ' ').trim();
   const found = matches(query, state.tasks.filter(t => t.repeat));
   if (found.length === 1) { stopRepeating(found[0]); return { tag: 'Stopped', reply: found[0].title + ' will not come back.' }; }
   if (found.length > 1) return { tag: '', reply: 'Which one: ' + names(found) + '?' };
@@ -717,6 +717,11 @@ function other(line) {
     if (!list.length) return { tag: '', reply: 'Nothing open.' };
     state.ask = { status: 'done', tag: 'Done', ids: list.map(t => t.id) };
     return { tag: '', reply: 'Mark ' + list.length + ' done?\n' + list.map(t => '- ' + t.title).join('\n') + '\nSay yes.' };
+  }
+  if ((m = line.match(/^(?:rename|retitle)\s+(?:the\s+)?(.+?)\s+(?:to|as)\s+(.+)$/i))) {
+    const found = matches(m[1], state.tasks);
+    if (found.length === 1) { found[0].title = m[2].trim().replace(/^./, c => c.toUpperCase()).slice(0, 200); state.lastTouchedId = found[0].id; return { tag: 'Updated', reply: 'Renamed to ' + found[0].title + '.' }; }
+    return { tag: '', reply: found.length ? 'Which one: ' + names(found) + '?' : 'No task matches "' + m[1] + '".' };
   }
   const stopping = stopQuery(line);
   if (stopping) return stopRepeatingNamed(stopping);
@@ -765,10 +770,18 @@ function other(line) {
 }
 
 // ---------- One line of user input -> { tag, reply } ----------
+// Messages with an exact answer that the app works out itself, so the AI is never asked.
+const CHATTER = /^(lol|lmao|haha+|hehe+|oops|wow|hmm+|oh|ah|sorry\b.*|my bad|ok(?:ay)? thanks?|thanks? (?:a lot|so much)|thank you (?:so much|very much)|you(?:'| a)re (?:great|awesome|good|the best|smart)|good (?:afternoon|evening)|bye|see you|cheers)$/i;
+const DUE_Q = /^what(?:'?s| is)(?: due| pending| left| on| happening| planned)?(?: for| on)?\s+(tomorrow|(?:next )?(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|\d{1,2}(?:st|nd|rd|th)?(?: \w+)?)\s*\??$/i;
+const TODAY_Q = /^(today|what('?s| is) (left|due|on today|today|pending today|left today|pending|open)( today)?|left today|what do i have( today)?|what'?s on my list( today)?)\s*\??$/i;
+const LIST_Q = /^(list|show|tasks|open|pending|all|(show|list)( me)?( my| the)?( open| pending)? (tasks|list))\s*\??$/i;
+const CLIENT_Q = /^(?:show|list|what(?:'?s| is)(?: open| left| pending)?(?: for)?)\s+(?:me\s+)?(.+?)(?:\s+tasks)?\??$/i;
 function handleLine(raw) {
   let line = raw.replace(/^\s*[-•*]\s+/, '').replace(/[\s.!,;✅✔️👍]+$/u, '').trim();
   line = line.replace(/\b(compelted|complted|compleated|completd|complet|dnoe|doen|donee+)\b/gi, 'done')
     .replace(/\b(ho\s?ga?ya|ho\s?gya)\b/gi, 'done');
+  line = line.replace(/^(?:please\s+)?mark\s+(?:the\s+)?(.+?)\s+(?:as\s+)?(done|complete|completed|finished)$/i, '$1 done')
+    .replace(/^(?:please\s+)?(?:tick|check|cross)\s+off\s+(?:the\s+)?(.+)$/i, '$1 done');
   // "Yes the due one is done" means "the due one is done".
   if (!ACK.has(squash(line))) line = line.replace(/^(?:(?:yes+|yeah|yep|ok(?:ay)?|also|and|so)\b[\s,]+)+/i, '');
   const lower = line.toLowerCase();
@@ -788,11 +801,21 @@ function handleLine(raw) {
   if ((m = line.match(/^(?:please\s+)?(?:(?:add|create|new)\s+(?:(?:a|an|one)\s+)?(?:new\s+)?(?:task|reminder)(?:\s+(?:for|to))?|add|new task|task)\s*[:-]?\s+(.+)$/i)))
     return addTask(m[1]);
   if (/^(help|\?)$/.test(lower)) return { tag: '', reply: HELP };
-  if (/^(today|what('?s| is) (left|due|on today|today|pending today|left today)( today)?|left today|what do i have today)\s*\??$/.test(lower))
+  if (TODAY_Q.test(lower))
     return { tag: '', reply: todayReply() };
-  if (/^(list|show|tasks|open|pending|all|(show|list)( me)?( my| the)?( open| pending)? (tasks|list)|what('?s| is) (pending|open))\s*\??$/.test(lower))
+  if (LIST_Q.test(lower))
     return { tag: '', reply: listOpen() };
   if (ACK.has(squash(line)) && !/\bdone$/i.test(line)) return { tag: 'Noted' };
+  if (CHATTER.test(line)) return { tag: 'Noted' };
+  // "what is due tomorrow", "what's on Friday"
+  if ((m = line.match(DUE_Q))) {
+    const p = parseWhen(m[1]);
+    if (p.when) {
+      const day = ymd(p.when);
+      const list = state.tasks.filter(t => t.status !== 'done' && (t.due === day || (t.at && ymd(new Date(t.at)) === day)));
+      return { tag: '', reply: list.length ? 'Due ' + Sched.short(day) + ':\n' + list.map(t => '• ' + t.title).join('\n') : 'Nothing due ' + Sched.short(day) + '.' };
+    }
+  }
 
   // Snooze the reminder just sent.
   if (/^(later|snooze|not yet|remind me later|remind later|remind me again)$/.test(lower)) return snooze(3600e3);
@@ -815,6 +838,8 @@ function handleLine(raw) {
   if (part) return part;
 
   // Cancelled or dropped.
+  if ((m = line.match(/^(.+?)\s+(?:(?:is|are|was|has been)\s+)?(?:over|ended|no longer needed|not needed anymore)$/i)) && matches(m[1], state.tasks.filter(t => t.repeat)).length === 1)
+    return stopRepeatingNamed(m[1]);
   if ((m = line.match(/^(.+?)\s+(?:(?:is|are|was|has been)\s+)?(not required|not needed|cancell?ed|cancel|dropped)$/i)))
     return setStatus(m[1], 'done', 'Cancelled');
 
@@ -898,8 +923,9 @@ function fixedCommand(line) {
   if (ACK.has(squash(line)) && !/\?/.test(last ? last.text : '')) return true;
   if (/^(weekly )?(summary|recap)$/i.test(line)) return true;
   if (stopQuery(line)) return true;
-  const show = line.match(/^(?:show|list)\s+(.+?)(?:\s+tasks)?$/i);
+  const show = line.match(CLIENT_Q);
   if (show && findClient(show[1])) return true;
+  if (TODAY_Q.test(line) || LIST_Q.test(line) || DUE_Q.test(line) || CHATTER.test(line)) return true;
   return plainDone(line);
 }
 
@@ -986,7 +1012,8 @@ function applyActions({ actions, reply, shown }, message = '') {
     const title = cleanTitle(String(a.title || '').slice(0, 200));
     if (a.type === 'add' && title) {
       if (a.status === 'done' && ticked.includes(nameKey(title))) continue;
-      if (openTasks().some(x => nameKey(x.title) === nameKey(title))) continue;
+      const same = openTasks().find(x => nameKey(x.title) === nameKey(title));
+      if (same) { if (schedule(same, a)) { tags.push('Updated'); state.lastTouchedId = same.id; } continue; }
       // "NYE packages, change deadline to Monday" updates NYE packages, it is not a new task
       const folded = existingFor(title);
       if (folded) { if (schedule(folded, a)) { tags.push('Updated'); state.lastTouchedId = folded.id; } continue; }
@@ -996,7 +1023,15 @@ function applyActions({ actions, reply, shown }, message = '') {
       state.tasks.push(task);
       state.lastAddedId = task.id;
       tags.push('Added');
-      schedule(task, a);
+      // The AI sometimes leaves out a date that is plainly in the message: read it here.
+      if (!schedule(task, a) && a.status !== 'done') {
+        const r = parseRepeat(message), p = parseWhen(r.rest || message);
+        if (r.repeat) { setRepeat(task, r.repeat); notes.push(Sched.repeatLabel(task.repeat) + '.'); }
+        else if (p.when && p.when > new Date()) {
+          if (p.deadline || !p.timed) { task.due = ymd(p.when); notes.push('Due ' + Sched.short(task.due) + '.'); }
+          if (p.timed) { task.at = p.when.toISOString(); notes.push('Reminder ' + fmt(task.at) + '.'); }
+        }
+      }
     } else if (!t) {
       continue;
     } else if (a.type === 'status' && ['todo', 'doing', 'done'].includes(a.status)) {
@@ -1020,6 +1055,7 @@ function applyActions({ actions, reply, shown }, message = '') {
       state.lastTouchedId = t.id;
       tags.push('Updated');
     } else if (a.type === 'stop') {
+      if (!t.repeat) continue; // only a repeating task can be stopped
       stopRepeating(t);
       tags.push('Stopped');
     } else if (a.type === 'delete') {
@@ -1070,7 +1106,8 @@ function runRules(userMsg, lines) {
   const replies = [];
   const parts = lines.flatMap(l => {
     const segs = l.split(/\s*[,;]\s*/);
-    return segs.length > 1 && segs.every(x => /\b(done|completed|finished)$/i.test(x)) ? segs : [l];
+    const status = /\b(done|completed|finished|in progress|started|working on)$/i;
+    return segs.length > 1 && segs.every(x => status.test(x)) ? segs : [l];
   });
   const before = JSON.stringify(state.tasks);
   for (const line of parts) {
