@@ -1,5 +1,11 @@
 // State, chat rules and scheduling for the Tasks app. No DOM code here: see ui.js.
-const KEY = 'reminder-app-v1';
+// Each signed-in person keeps their tasks under their own name on their own device. The owner's data stays under the original name.
+const AUTH_KEY = 'reminder-auth-v1';
+const auth = (() => {
+  try { const a = JSON.parse(localStorage.getItem(AUTH_KEY)); return a && a.user && a.token && a.exp > Date.now() ? a : null; } catch (e) { return null; }
+})();
+const KEY = auth ? 'reminder-app-v1:u:' + auth.user : 'reminder-app-v1';
+const credentials = () => (typeof state !== 'undefined' && state && state.key) ? { 'x-key': state.key } : auth ? { 'x-session': auth.token } : {};
 const STATUSES = [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']];
 const HELP = 'Send a task, e.g. "Call Sam at 3pm", "Send report by 20th" or "Invoice every Monday".\n' +
   'Replies: banner done · done for today · banner in progress\n' +
@@ -913,7 +919,7 @@ function handleLine(raw) {
 
 // ---------- AI reading of messages (Cloudflare Workers AI) ----------
 // The phrase rules above stay as the fallback when the AI cannot be reached.
-const useAI = () => !!CONFIG.API_BASE && state.ai !== false && typeof fetch === 'function' && navigator.onLine !== false;
+const useAI = () => !!CONFIG.API_BASE && state.ai !== false && !!(state.key || auth) && typeof fetch === 'function' && navigator.onLine !== false;
 
 // Commands with one fixed meaning do not need the AI.
 function fixedCommand(line) {
@@ -948,7 +954,7 @@ async function askAI(message, history) {
   const now = new Date();
   const res = await fetch(CONFIG.API_BASE + '/interpret', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-key': state.key || '' },
+    headers: { 'content-type': 'application/json', ...credentials() },
     signal: AbortSignal.timeout(12000),
     body: JSON.stringify({
       message: message.slice(0, 1500),
@@ -960,6 +966,7 @@ async function askAI(message, history) {
     })
   });
   aiStatus = res.status;
+  if (res.status === 401 && auth && typeof endSession === 'function') endSession('Your sign-in ended. Sign in again.');
   if (!res.ok) throw new Error('AI ' + res.status);
   return { ...(await res.json()), shown };
 }

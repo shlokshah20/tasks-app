@@ -252,6 +252,10 @@ function drawSettings() {
   $('keyStatus').textContent = state.key ? 'This device is paired, so it can use the AI.'
     : 'Not paired, so messages are read with simple rules. Turning on notifications on your registered phone pairs it. On any other device, paste the key here.';
   $('copyKey').hidden = !state.key;
+  $('accountGroup').hidden = !auth;
+  $('keyGroup').hidden = !!auth;
+  $('peopleGroup').hidden = !state.key;
+  if (auth) $('accountText').textContent = 'Signed in as ' + auth.user + '. Your tasks, chat and notes are stored on this device only. Signing out does not delete them.';
 }
 
 async function copy(text, done) {
@@ -276,6 +280,7 @@ function paired(key, clients) {
   state.key = key;
   if (!state.clients && clients && clients.length) state.clients = clients;
   localStorage.setItem(KEY, JSON.stringify(state));
+  document.body.classList.remove('gated');
   render();
 }
 
@@ -293,22 +298,20 @@ async function currentSubscription() {
 
 // Gives the server what it needs to send reminders while the app is closed. Notes and chat stay here.
 async function syncNow() {
+  if (auth) return false; // other people's tasks never leave their device
   try {
     const sub = await currentSubscription();
     if (!sub) return false;
     const recent = Date.now() - 40 * 86400e3;
-    const unsent = (state.misses || []).filter(m => !m.sent).slice(0, 30).map(m => ({ ts: m.ts, text: m.text, reply: m.reply, kind: m.kind }));
     const res = await fetch(CONFIG.API_BASE + '/subscribe', {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-key': state.key || '' },
       body: JSON.stringify({
         subscription: sub.toJSON(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
         daily: state.daily.on ? { time: state.daily.time } : null,
-        tasks: state.tasks.filter(t => t.status !== 'done' || (t.repeat && (t.doneAt || 0) > recent)).map(forSched),
-        misses: state.report === false ? [] : unsent
+        tasks: state.tasks.filter(t => t.status !== 'done' || (t.repeat && (t.doneAt || 0) > recent)).map(forSched)
       })
     });
     if (!res.ok) return res.status === 401 ? 'key' : false;
-    if (unsent.length) { unsent.forEach(m => { m.sent = true; }); localStorage.setItem(KEY, JSON.stringify(state)); }
     const out = await res.json();
     paired(out.key, out.clients);
     return true;
@@ -326,6 +329,7 @@ const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in win
 const NEEDS_HOME = 'On iPhone, open this from its Home Screen icon (Share, then Add to Home Screen), then tap Enable. Needs iOS 16.4 or later.';
 
 async function refreshStatus() {
+  if (auth) { $('testBtn').hidden = true; return showPush(true, 'Reminders show here while the app is open. Your tasks are stored on this device only.'); }
   if (!pushSupported()) return showPush(false, NEEDS_HOME);
   try {
     if (Notification.permission !== 'granted' || !(await currentSubscription())) return showPush(false, 'Notifications are off. Tap Enable.');
@@ -367,6 +371,7 @@ function go(to) {
   document.querySelectorAll('nav button').forEach(b => b.dataset.view === to ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + to));
   if (to === 'chat') chatMoved = true;
+  if (to === 'settings') loadPeople();
   drawNow();
 }
 
@@ -476,7 +481,131 @@ $('importFile').addEventListener('change', async e => {
   } catch (err) { toast('That file is not a valid backup'); }
 });
 
+// ---------- Sign in and people ----------
+async function api(path, body, headers = {}) {
+  const res = await fetch(CONFIG.API_BASE + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(20000) });
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* no body */ }
+  return { ok: res.ok, status: res.status, data };
+}
+
+function endSession(note) {
+  sessionStorage.setItem('gate-note', note || '');
+  localStorage.removeItem(AUTH_KEY);
+  location.reload();
+}
+
+let gateMode = 'in';
+function gateSay(text, bad) { $('gateMsg').textContent = text || ''; $('gateMsg').classList.toggle('bad', !!bad); }
+function gateSet(mode) {
+  gateMode = mode;
+  document.querySelectorAll('[data-gate]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.gate === mode)));
+  $('gPass2Box').hidden = mode === 'in';
+  $('gPass2').required = mode === 'up';
+  $('gPass').autocomplete = mode === 'in' ? 'current-password' : 'new-password';
+  $('gateGo').textContent = mode === 'in' ? 'Sign in' : 'Ask for access';
+  gateSay('');
+}
+document.querySelectorAll('[data-gate]').forEach(b => b.addEventListener('click', () => gateSet(b.dataset.gate)));
+
+$('gateForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const username = $('gUser').value.trim(), password = $('gPass').value;
+  if (gateMode === 'up' && password !== $('gPass2').value) return gateSay('The two passwords are not the same.', true);
+  $('gateGo').disabled = true;
+  gateSay(gateMode === 'in' ? 'Signing in…' : 'Sending…');
+  try {
+    const r = await api(gateMode === 'in' ? '/login' : '/register', { username, password });
+    if (!r.ok && !r.data.status) gateSay(r.data.error || 'Something went wrong. Try again.', true);
+    else if (gateMode === 'up') { gateSet('in'); gateSay('Request sent. Sign in once the owner has approved it.'); $('gPass').value = ''; $('gPass2').value = ''; }
+    else if (r.data.status === 'pending') gateSay('Still waiting for the owner to approve you. Try again later.');
+    else if (r.data.status === 'rejected') gateSay('Your request was not approved.', true);
+    else if (r.data.token) {
+      localStorage.setItem(AUTH_KEY, JSON.stringify({ user: r.data.user, token: r.data.token, exp: r.data.exp }));
+      location.reload();
+      return;
+    }
+  } catch (err) { gateSay('No connection. Try again.', true); }
+  $('gateGo').disabled = false;
+});
+
+$('gKeyBtn').onclick = async () => {
+  const key = $('gKey').value.trim();
+  if (!key) return;
+  try {
+    const r = await api('/pair', {}, { 'x-key': key });
+    if (!r.ok) return gateSay(r.status === 401 ? 'That key is not right.' : 'Server error. Try again.', true);
+    paired(key, r.data.clients);
+    $('gKey').value = '';
+  } catch (err) { gateSay('No connection. Try again.', true); }
+};
+
+$('signOut').onclick = () => { if (confirm('Sign out? Your tasks stay on this device and come back when you sign in.')) endSession(''); };
+
+// Owner: who is waiting, and who has access.
+let people = [], peopleAt = 0;
+const when = ts => ts ? new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'never';
+function drawPeople() {
+  const waiting = people.filter(p => p.status === 'pending').length;
+  document.querySelector('nav [data-view="settings"]').classList.toggle('dot', waiting > 0);
+  $('peopleText').textContent = people.length ? (waiting ? waiting + ' waiting for approval.' : 'Nobody is waiting.') : 'Nobody has asked for access yet.';
+  setHtml($('peopleList'), people.map(p => `<div class="person"><div><b>${esc(p.name)}</b><br><small>${{ pending: 'Waiting for approval, asked ' + when(p.created), approved: 'Has access, last signed in ' + when(p.lastLogin), rejected: 'Declined' }[p.status]}</small></div>
+    <div class="row">${p.status === 'approved'
+      ? `<button class="pill" data-pact="reset" data-pname="${esc(p.name)}">New password</button><button class="pill warn" data-pact="remove" data-pname="${esc(p.name)}">Remove</button>`
+      : `<button class="pill main" data-pact="approve" data-pname="${esc(p.name)}">Approve</button>` + (p.status === 'pending' ? `<button class="pill warn" data-pact="reject" data-pname="${esc(p.name)}">Decline</button>` : `<button class="pill warn" data-pact="remove" data-pname="${esc(p.name)}">Remove</button>`)}</div></div>`).join(''));
+}
+async function loadPeople(force) {
+  if (!state.key || navigator.onLine === false || (!force && Date.now() - peopleAt < 15000)) return;
+  peopleAt = Date.now();
+  try {
+    const r = await api('/admin/users', {}, { 'x-key': state.key });
+    if (!r.ok) return;
+    people = r.data.users || [];
+    drawPeople();
+    const waiting = people.filter(p => p.status === 'pending').map(p => p.name).join(',');
+    if (waiting && state.pendingNudge !== waiting) {
+      addMsg('bot', 'Waiting for your approval: ' + waiting.replace(/,/g, ', ') + '. Open Settings, People.');
+    }
+    if (state.pendingNudge !== waiting) { state.pendingNudge = waiting; save(); }
+  } catch (e) { console.warn('People unavailable', e); }
+}
+$('peopleList').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-pact]');
+  if (!b) return;
+  const { pact, pname } = b.dataset;
+  if (pact === 'remove' && !confirm('Remove ' + pname + '? Their tasks on their own device are not affected.')) return;
+  b.disabled = true;
+  try {
+    const r = await api('/admin/' + pact, { username: pname }, { 'x-key': state.key });
+    if (!r.ok) $('peopleMsg').textContent = 'Could not do that. Try again.';
+    else $('peopleMsg').textContent = pact === 'reset' ? 'New password for ' + pname + ': ' + r.data.password + '. Tell them, then they can sign in with it.'
+      : { approve: pname + ' can sign in now (it can take a minute to show).', reject: pname + ' was declined.', remove: pname + ' was removed.' }[pact];
+    await loadPeople(true);
+  } catch (err) { $('peopleMsg').textContent = 'No connection. Try again.'; }
+});
+
+// Messages the app did not understand go to the owner's own Cloudflare account for the daily check.
+async function sendMisses() {
+  if (state.report === false || navigator.onLine === false || !(state.key || auth)) return;
+  const unsent = (state.misses || []).filter(m => !m.sent).slice(0, 30);
+  if (!unsent.length) return;
+  try {
+    const r = await api('/report', { misses: unsent.map(m => ({ ts: m.ts, text: m.text, reply: m.reply, kind: m.kind })) }, credentials());
+    if (r.ok) { unsent.forEach(m => { m.sent = true; }); localStorage.setItem(KEY, JSON.stringify(state)); }
+  } catch (e) { /* try again later */ }
+}
+
 // ---------- Start ----------
+if (!state.key && !auth) {
+  document.body.classList.add('gated');
+  const note = sessionStorage.getItem('gate-note');
+  if (note) { gateSay(note, true); sessionStorage.removeItem('gate-note'); }
+  // The owner's registered phone is recognised by the server and gets its key back without typing it.
+  (async () => { if (pushSupported() && Notification.permission === 'granted' && await currentSubscription()) await syncNow(); })().catch(() => {});
+}
+setInterval(sendMisses, 60000);
+setTimeout(sendMisses, 4000);
+setTimeout(() => loadPeople(true), 2500);
 if (!state.chat.length) addMsg('bot', 'Send me a task, like "Call Sam at 3pm" or "Invoice every Monday". Type help for more.');
 chatMoved = true;
 drawNow();

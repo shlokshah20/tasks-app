@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0b1238">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 <title>Tasks</title>
 </head>
 <body>
@@ -27,6 +27,28 @@
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
   </defs>
 </svg>
+
+<section id="gate" aria-label="Sign in">
+  <div class="gatebox glass blur">
+    <h1>Tasks</h1>
+    <p id="gateLead">Sign in to continue. New here? Ask for access and the owner will approve it.</p>
+    <div class="row strip" role="group" aria-label="Sign in or ask for access">
+      <button type="button" class="pill" data-gate="in" aria-pressed="true">Sign in</button>
+      <button type="button" class="pill" data-gate="up" aria-pressed="false">Ask for access</button>
+    </div>
+    <form id="gateForm" class="stack">
+      <label class="field">Name <input id="gUser" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required minlength="3" maxlength="24"></label>
+      <label class="field">Password <input id="gPass" type="password" autocomplete="current-password" required minlength="8" maxlength="100"></label>
+      <label class="field" id="gPass2Box" hidden>Repeat password <input id="gPass2" type="password" autocomplete="new-password" maxlength="100"></label>
+      <p id="gateMsg" role="status"></p>
+      <button class="pill main wide" id="gateGo">Sign in</button>
+    </form>
+    <details>
+      <summary>I am the owner</summary>
+      <div class="row"><input class="text" id="gKey" aria-label="Private key" placeholder="Paste private key" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" class="pill" id="gKeyBtn">Use key</button></div>
+    </details>
+  </div>
+</section>
 
 <div id="app">
   <header>
@@ -69,7 +91,18 @@
 
     <section id="view-settings" class="view" aria-label="Settings">
       <div class="scroll">
-        <div class="group glass">
+        <div class="group glass" id="accountGroup" hidden>
+          <h2>Account</h2>
+          <p id="accountText"></p>
+          <button class="pill" id="signOut">Sign out</button>
+        </div>
+        <div class="group glass" id="peopleGroup" hidden>
+          <h2>People</h2>
+          <p id="peopleText">Loading…</p>
+          <div id="peopleList" class="people"></div>
+          <p id="peopleMsg" role="status"></p>
+        </div>
+        <div class="group glass" id="notifGroup">
           <h2>Notifications</h2>
           <p id="notifStatus">Checking…</p>
           <div class="row"><button class="pill main" id="enableBtn">Enable notifications</button><button class="pill" id="testBtn">Send a test</button></div>
@@ -81,7 +114,7 @@
           <p>Tasks that mention a client are grouped under it.</p>
           <label class="field">One name per line <textarea id="clients" rows="5"></textarea></label>
         </div>
-        <div class="group glass">
+        <div class="group glass" id="keyGroup">
           <h2>Private key</h2>
           <p id="keyStatus"></p>
           <div class="row"><input class="text" id="keyInput" aria-label="Private key" placeholder="Paste key" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="pill" id="keyBtn">Save key</button></div>
@@ -148,9 +181,9 @@
   </div>
 </dialog>
 
-<script src="config.js?v=31"></script>
-<script src="shared.js?v=31"></script>
-<script src="core.js?v=31"></script>
-<script src="ui.js?v=31"></script>
+<script src="config.js?v=32"></script>
+<script src="shared.js?v=32"></script>
+<script src="core.js?v=32"></script>
+<script src="ui.js?v=32"></script>
 </body>
 </html>
