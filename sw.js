@@ -1,6 +1,6 @@
 // Opens the app instantly from a saved copy, and shows notifications.
 // Change VERSION with every release: phones then download all files together.
-const VERSION = 'v33';
+const VERSION = 'v34';
 const FILES = ['./', 'style.css', 'config.js', 'shared.js', 'core.js', 'ui.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', event => {

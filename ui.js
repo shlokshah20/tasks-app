@@ -496,17 +496,26 @@ function endSession(note) {
 }
 
 let gateMode = 'in';
+// Only people with the owner's invite link can see "Ask for access".
+const hashInvite = (location.hash.match(/join=([a-f0-9]{24})/) || [])[1];
+if (hashInvite) { sessionStorage.setItem('invite', hashInvite); history.replaceState(null, '', location.pathname + location.search); }
+const invite = sessionStorage.getItem('invite') || '';
 function gateSay(text, bad) { $('gateMsg').textContent = text || ''; $('gateMsg').classList.toggle('bad', !!bad); }
 function gateSet(mode) {
   gateMode = mode;
   document.querySelectorAll('[data-gate]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.gate === mode)));
   $('gPass2Box').hidden = mode === 'in';
+  ['gFullBox', 'gPhoneBox', 'gEmailBox'].forEach(id => { $(id).hidden = mode === 'in'; });
+  ['gFull', 'gPhone', 'gEmail'].forEach(id => { $(id).required = mode === 'up'; });
+  $('gUserLbl').textContent = mode === 'in' ? 'Name' : 'Sign-in name';
+  $('gateLead').textContent = mode === 'in' ? (invite ? 'Sign in, or ask for access with your invite.' : 'Sign in to continue.') : 'Fill this in and the owner will approve it.';
   $('gPass2').required = mode === 'up';
   $('gPass').autocomplete = mode === 'in' ? 'current-password' : 'new-password';
   $('gateGo').textContent = mode === 'in' ? 'Sign in' : 'Ask for access';
   gateSay('');
 }
 document.querySelectorAll('[data-gate]').forEach(b => b.addEventListener('click', () => gateSet(b.dataset.gate)));
+if (invite) { $('gateTabs').hidden = false; gateSet('up'); }
 
 $('gateForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -515,9 +524,10 @@ $('gateForm').addEventListener('submit', async e => {
   $('gateGo').disabled = true;
   gateSay(gateMode === 'in' ? 'Signing in…' : 'Sending…');
   try {
-    const r = await api(gateMode === 'in' ? '/login' : '/register', { username, password });
+    const r = await api(gateMode === 'in' ? '/login' : '/register', gateMode === 'in' ? { username, password }
+      : { username, password, fullName: $('gFull').value.trim(), phone: $('gPhone').value.trim(), email: $('gEmail').value.trim(), invite });
     if (!r.ok && !r.data.status) gateSay(r.data.error || 'Something went wrong. Try again.', true);
-    else if (gateMode === 'up') { gateSet('in'); gateSay('Request sent. Sign in once the owner has approved it.'); $('gPass').value = ''; $('gPass2').value = ''; }
+    else if (gateMode === 'up') { gateSet('in'); gateSay('Request sent. Sign in once the owner has approved it.'); $('gPass').value = ''; $('gPass2').value = ''; sessionStorage.removeItem('invite'); }
     else if (r.data.status === 'pending') gateSay('Still waiting for the owner to approve you. Try again later.');
     else if (r.data.status === 'rejected') gateSay('Your request was not approved.', true);
     else if (r.data.token) {
@@ -549,7 +559,7 @@ function drawPeople() {
   const waiting = people.filter(p => p.status === 'pending').length;
   document.querySelector('nav [data-view="settings"]').classList.toggle('dot', waiting > 0);
   $('peopleText').textContent = people.length ? (waiting ? waiting + ' waiting for approval.' : 'Nobody is waiting.') : 'Nobody has asked for access yet.';
-  setHtml($('peopleList'), people.map(p => `<div class="person"><div><b>${esc(p.name)}</b><br><small>${{ pending: 'Waiting for approval, asked ' + when(p.created), approved: p.lastLogin ? 'Has access, last signed in ' + when(p.lastLogin) : 'Has access, has not signed in yet', rejected: 'Declined' }[p.status]}</small></div>
+  setHtml($('peopleList'), people.map(p => `<div class="person"><div><b>${esc(p.fullName || p.name)}</b>${p.fullName ? ' <small>(' + esc(p.name) + ')</small>' : ''}<br>${p.phone || p.email ? '<small>' + esc(p.phone) + (p.phone && p.email ? ' · ' : '') + esc(p.email) + '</small><br>' : ''}<small>${{ pending: 'Waiting for approval, asked ' + when(p.created), approved: p.lastLogin ? 'Has access, last signed in ' + when(p.lastLogin) : 'Has access, has not signed in yet', rejected: 'Declined' }[p.status]}</small></div>
     <div class="row">${p.status === 'approved'
       ? `<button class="pill" data-pact="reset" data-pname="${esc(p.name)}">New password</button><button class="pill warn" data-pact="remove" data-pname="${esc(p.name)}">Remove</button>`
       : `<button class="pill main" data-pact="approve" data-pname="${esc(p.name)}">Approve</button>` + (p.status === 'pending' ? `<button class="pill warn" data-pact="reject" data-pname="${esc(p.name)}">Decline</button>` : `<button class="pill warn" data-pact="remove" data-pname="${esc(p.name)}">Remove</button>`)}</div></div>`).join(''));
@@ -583,6 +593,21 @@ $('peopleList').addEventListener('click', async e => {
     await loadPeople(true);
   } catch (err) { $('peopleMsg').textContent = 'No connection. Try again.'; }
 });
+
+$('inviteBtn').onclick = async () => {
+  $('inviteBtn').disabled = true;
+  try {
+    const r = await api('/admin/invite', {}, { 'x-key': state.key });
+    if (!r.ok) { $('inviteMsg').textContent = 'Could not create a link. Try again.'; }
+    else {
+      const link = location.origin + location.pathname + '#join=' + r.data.code;
+      let copied = false;
+      try { await navigator.clipboard.writeText(link); copied = true; } catch (e) { /* show it instead */ }
+      $('inviteMsg').textContent = (copied ? 'Link copied. ' : 'Copy this link: ') + 'It works for ' + r.data.days + ' days and ' + r.data.uses + ' sign-ups. ' + (copied ? '' : link);
+    }
+  } catch (err) { $('inviteMsg').textContent = 'No connection. Try again.'; }
+  $('inviteBtn').disabled = false;
+};
 
 // Messages the app did not understand go to the owner's own Cloudflare account for the daily check.
 async function sendMisses() {
