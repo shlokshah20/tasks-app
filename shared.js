@@ -57,7 +57,7 @@
   // Everything to look at today: overdue first, then due today, then undated work.
   function todayList(tasks, date) {
     return tasks.map(t => current(t, date))
-      .filter(t => t && (t.status === 'doing' || !dueOf(t) || dueOf(t) <= date)).sort(sorter);
+      .filter(t => t && (t.status === 'doing' || !dueOf(t) || dueOf(t) <= date || t.atDate === date)).sort(sorter);
   }
 
   const line = (t, date) => t.title + (isOverdue(t, date) ? ' (was due ' + short(dueOf(t)) + ')' : '');

@@ -308,13 +308,47 @@ function remindAt(t, date) {
 }
 const snooze = ms => snoozeUntil(new Date(Date.now() + ms));
 
+// Only what belongs to today. Overdue work from earlier days stays open: one tap should not close a missed deadline.
 function clearToday() {
-  const due = openTasks().filter(t => {
-    const x = forSched(t);
-    return (t.repeat && t.repeat.type === 'daily') || (Sched.dueOf(x) && Sched.dueOf(x) <= today());
+  const d = today();
+  const mine = todayTasks().filter(t => {
+    const x = Sched.current(forSched(t), d) || forSched(t);
+    return Sched.dueOf(x) === d || x.atDate === d;
   });
-  due.forEach(t => applyStatus(t, 'done'));
-  return { tag: due.length ? 'Done for today' : '', reply: due.length ? '' : 'Nothing was due today.' };
+  mine.forEach(t => applyStatus(t, 'done'));
+  const late = openTasks().filter(isOverdue).length;
+  const rest = late ? 'Still open: ' + late + ' overdue.' : '';
+  if (!mine.length) return { tag: '', reply: 'Nothing was due today.' + (rest ? ' ' + rest : '') };
+  return { tag: 'Done for today', reply: rest };
+}
+
+// What is left today: overdue first, then today, then work in progress and undated tasks.
+function todayReply() {
+  const d = today();
+  const list = todayTasks();
+  const finished = state.tasks.filter(t => t.status === 'done' && t.doneAt && ymd(new Date(t.doneAt)) === d).length;
+  const later = openTasks().filter(t => !list.includes(t)).length;
+  const tail = [finished ? 'Done today: ' + finished + '.' : '', later ? later + ' more coming up.' : ''].filter(Boolean).join(' ');
+  if (!list.length) return (finished ? 'All done for today. ' + finished + ' finished.' : 'Nothing left today.') + (later ? ' ' + later + ' more coming up.' : '');
+  const view = t => Sched.current(forSched(t), d) || forSched(t);
+  const clock = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const label = t => {
+    const x = view(t);
+    if (Sched.isOverdue(x, d)) return 'was due ' + Sched.short(Sched.dueOf(x));
+    if (t.at && ymd(new Date(t.at)) === d) return clock(t.at);
+    if (t.repeat && t.repeat.time && x.due === d) return t.repeat.time;
+    return Sched.dueOf(x) === d ? 'due today' : '';
+  };
+  const bucket = t => {
+    const x = view(t);
+    return Sched.isOverdue(x, d) ? 0 : Sched.dueOf(x) === d || x.atDate === d ? 1 : t.status === 'doing' ? 2 : 3;
+  };
+  const names = ['Overdue', 'Today', 'In progress', 'No date'];
+  const parts = names.map((n, i) => {
+    const items = list.filter(t => bucket(t) === i);
+    return items.length ? n + '\n' + items.map(t => '- ' + t.title + (label(t) ? ' (' + label(t) + ')' : '')).join('\n') : '';
+  }).filter(Boolean);
+  return 'Left today: ' + list.length + '\n' + parts.join('\n') + (tail ? '\n' + tail : '');
 }
 
 function deleteTask(query) {
@@ -682,7 +716,9 @@ function handleLine(raw) {
   if ((m = line.match(/^(?:please\s+)?(?:(?:add|create|new)\s+(?:(?:a|an|one)\s+)?(?:new\s+)?(?:task|reminder)(?:\s+(?:for|to))?|add|new task|task)\s*[:-]?\s+(.+)$/i)))
     return addTask(m[1]);
   if (/^(help|\?)$/.test(lower)) return { tag: '', reply: HELP };
-  if (/^(list|show|tasks|open|today|pending|(show|list)( me)?( my| the)?( open| pending)? (tasks|list)|what('?s| is) (pending|left|open|due|on today|today))\s*\??$/.test(lower))
+  if (/^(today|what('?s| is) (left|due|on today|today|pending today|left today)( today)?|left today|what do i have today)\s*\??$/.test(lower))
+    return { tag: '', reply: todayReply() };
+  if (/^(list|show|tasks|open|pending|all|(show|list)( me)?( my| the)?( open| pending)? (tasks|list)|what('?s| is) (pending|open))\s*\??$/.test(lower))
     return { tag: '', reply: listOpen() };
   if (ACK.has(squash(line)) && !/\bdone$/i.test(line)) return { tag: 'Noted' };
 
@@ -721,6 +757,7 @@ function handleLine(raw) {
   }
 
   // In progress.
+  if (/^(in progress|in process|started|working on it)$/i.test(line)) return setStatus('', 'doing', 'Doing');
   if ((m = line.match(/^(.+?)\s+(?:(?:is|are)\s+)?(?:still\s+)?(in progress|in process|in (?:the )?making|ongoing|being done|started)$/i)))
     return setStatus(m[1], 'doing', 'Doing');
   if ((m = line.match(/^(doing|start|starting|started|working on)\b\s*(.*)$/i))) {
