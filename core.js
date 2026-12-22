@@ -353,6 +353,36 @@ function remindAt(t, date) {
 }
 const snooze = ms => snoozeUntil(new Date(Date.now() + ms));
 
+// "done for today" closes what is due today. "that's all for today" only says goodnight.
+const DONE_TODAY = /^(?:(?:i['’]?m|i am|we['’]?re)\s+)?(?:all\s+)?(?:done|finished|completed)\s+(?:for\s+(?:the\s+)?(?:today|day)|today|today only)$/i;
+const SIGN_OFF = /^(?:that['’]?s|thats)\s+(?:all|it)\s+for\s+(?:today|the day)$|^(?:calling it a day|signing off|logging off|wrapping up(?: for (?:today|the day))?)$/i;
+function signOff() {
+  const late = openTasks().filter(isOverdue).length;
+  return { tag: 'Noted', reply: 'Nice work. See you tomorrow.' + (late ? ' Still open: ' + late + ' overdue.' : '') };
+}
+
+// "Deadline for the report is today" and "Today it has to be done".
+const DEADLINE_IS = /^deadline\s+(?:for|of|on)\s+(.+?)\s+(?:is|to|=|:)\s+(.+)$/i;
+const DONE_BY = /^(?:(today|tomorrow|tonight)\s+)?(?:it|this|that)\s+(?:has|have|needs?|must|should)\s+to\s+(?:be\s+)?(?:done|finished|completed)(?:\s+(today|tomorrow|tonight))?$/i;
+function setDue(t, p) {
+  t.due = ymd(p.when);
+  state.lastTouchedId = t.id;
+  return { tag: 'Updated', reply: t.title + ' is due ' + Sched.short(t.due) + '.' };
+}
+function setDeadlineNamed(name, whenText) {
+  const p = parseWhen(whenText);
+  if (!p.when || p.rest.replace(/\W+/g, '')) return { tag: '', reply: 'Which date for the deadline?' };
+  const found = matches(name, openTasks());
+  if (found.length === 1) return setDue(found[0], p);
+  return { tag: '', reply: found.length ? 'Which one: ' + names(found) + '?' : 'No open task matches "' + name + '".' };
+}
+// "it" is the task just added or changed.
+function setDeadlineLatest(day) {
+  const t = openTasks().find(x => x.id === state.lastAddedId) || openTasks().find(x => x.id === state.lastTouchedId);
+  if (!t || !day) return { tag: '', reply: 'Which task and which date? For example: banner by Friday.' };
+  return setDue(t, { when: parseWhen(/^tonight$/i.test(day) ? 'today' : day).when });
+}
+
 // Only what belongs to today. Overdue work from earlier days stays open: one tap should not close a missed deadline.
 function clearToday() {
   const d = today();
@@ -363,7 +393,7 @@ function clearToday() {
   mine.forEach(t => applyStatus(t, 'done'));
   const late = openTasks().filter(isOverdue).length;
   const rest = late ? 'Still open: ' + late + ' overdue.' : '';
-  if (!mine.length) return { tag: '', reply: 'Nothing was due today.' + (rest ? ' ' + rest : '') };
+  if (!mine.length) return { tag: 'Noted', reply: 'Nothing was waiting for today, so you are clear. See you tomorrow.' + (rest ? ' ' + rest : '') };
   return { tag: 'Done for today', reply: rest };
 }
 
@@ -836,7 +866,10 @@ function handleLine(raw) {
     if (p.when && !p.rest.trim()) return snoozeUntil(p.when);
   }
 
-  if (/^(all )?(done|finished|completed) (for today|today|today only)$/i.test(line)) return clearToday();
+  if (DONE_TODAY.test(line)) return clearToday();
+  if (SIGN_OFF.test(line)) return signOff();
+  if ((m = line.match(DEADLINE_IS))) return setDeadlineNamed(m[1], m[2]);
+  if ((m = line.match(DONE_BY))) return setDeadlineLatest(m[1] || m[2]);
 
   const extra = other(line);
   if (extra) return extra;
@@ -923,10 +956,13 @@ function handleLine(raw) {
 
 // ---------- AI reading of messages (Cloudflare Workers AI) ----------
 // The phrase rules above stay as the fallback when the AI cannot be reached.
-const useAI = () => !!CONFIG.API_BASE && state.ai !== false && !!(state.key || auth) && typeof fetch === 'function' && navigator.onLine !== false;
+let aiPausedUntil = 0; // set when the free daily AI allowance is used up
+const useAI = () => Date.now() >= aiPausedUntil && !!CONFIG.API_BASE && state.ai !== false && !!(state.key || auth) && typeof fetch === 'function' && navigator.onLine !== false;
 
 // Commands with one fixed meaning do not need the AI.
 function fixedCommand(line) {
+  const plain = line.replace(/[\s.!,;]+$/u, '').trim();
+  if (DONE_TODAY.test(plain) || SIGN_OFF.test(plain) || DEADLINE_IS.test(plain) || DONE_BY.test(plain)) return true;
   if (/^(help|\?|list|undo)$/i.test(line) || (state.ask && state.ask.ids && YES.has(squash(line)))) return true;
   // "ok" or "thanks" needs no AI, unless it answers a question.
   const last = [...state.chat].reverse().find(m => m.role === 'bot');
@@ -971,6 +1007,10 @@ async function askAI(message, history) {
   });
   aiStatus = res.status;
   if (res.status === 401 && auth && typeof endSession === 'function') endSession('Your sign-in ended. Sign in again.');
+  if (res.status === 503 && (await res.json().catch(() => ({}))).error === 'ai limit') {
+    aiPausedUntil = Date.now() + 3600e3; // try again in an hour
+    throw Object.assign(new Error('AI limit'), { aiLimit: true });
+  }
   if (!res.ok) throw new Error('AI ' + res.status);
   return { ...(await res.json()), shown };
 }
@@ -1095,8 +1135,10 @@ function handleText(raw) {
       result = await askAI(text, history);
     } catch (e) {
       console.warn('AI unavailable, using rules', e);
-      if (aiStatus >= 500) noteMiss(text, 'AI error ' + aiStatus, 'ai-error');
       setThinking(false);
+      // The daily limit is not a wording problem: no miss is saved, and the person is told once.
+      if (e && e.aiLimit) addMsg('bot', 'The AI has used its free allowance for now, so I will use basic commands. It is tried again in an hour.');
+      else if (aiStatus >= 500) noteMiss(text, 'AI error ' + aiStatus, 'ai-error');
       return runRules(userMsg, lines);
     }
     setThinking(false);
