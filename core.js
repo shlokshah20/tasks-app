@@ -364,6 +364,34 @@ function signOff() {
 // "Deadline for the report is today" and "Today it has to be done".
 const DEADLINE_IS = /^deadline\s+(?:for|of|on)\s+(.+?)\s+(?:is|to|=|:)\s+(.+)$/i;
 const DONE_BY = /^(?:(today|tomorrow|tonight)\s+)?(?:it|this|that)\s+(?:has|have|needs?|must|should)\s+to\s+(?:be\s+)?(?:done|finished|completed)(?:\s+(today|tomorrow|tonight))?$/i;
+// "Team sync is tomorrow", also as the answer to "Is it done already?". Not done, just dated.
+const DATE_IS = /^(?:(.+?)\s+)?(?:is|are|will be|it['’]?s|its)\s+(?:on\s+|due\s+|by\s+)?(.+)$/i;
+function dateIs(line) {
+  const m = line.match(DATE_IS);
+  if (!m || /\b(done|not|and|but|if|when)\b|[?,;:]/i.test(line)) return null;
+  const p = parseWhen(m[2]);
+  if (!p.when || p.timed || p.rest.replace(/\W+/g, '')) return null;
+  return { name: m[1] && !/^(it|this|that)$/i.test(m[1]) ? m[1] : '', when: p.when };
+}
+function setDateIs({ name, when }) {
+  if (!name) {
+    // The task a follow-up just asked about, else the one added or changed last.
+    const lastBot = [...state.chat].reverse().find(m => m.role === 'bot');
+    const pick = id => id && openTasks().find(x => x.id === id);
+    const t = pick(lastBot && lastBot.id) || pick(state.lastAddedId) || pick(state.lastTouchedId);
+    return t ? setDateKept(t, when) : { tag: '', reply: 'Which task is that for? Send the name with the date.' };
+  }
+  const found = matches(name, openTasks());
+  if (found.length === 1) return setDateKept(found[0], when);
+  if (found.length > 1) return { tag: '', reply: 'Which one: ' + names(found) + '?' };
+  return { tag: '', reply: 'No open task matches "' + name + '". To save it as new, start with "add".' };
+}
+function setDateKept(t, when) {
+  const same = t.due === ymd(when);
+  state.lastTouchedId = t.id;
+  if (!same) t.due = ymd(when);
+  return { tag: 'Updated', reply: (same ? 'Yes, ' : '') + t.title + ' is due ' + Sched.short(t.due) + '. Kept open.' };
+}
 function setDue(t, p) {
   t.due = ymd(p.when);
   state.lastTouchedId = t.id;
@@ -870,6 +898,7 @@ function handleLine(raw) {
   if (SIGN_OFF.test(line)) return signOff();
   if ((m = line.match(DEADLINE_IS))) return setDeadlineNamed(m[1], m[2]);
   if ((m = line.match(DONE_BY))) return setDeadlineLatest(m[1] || m[2]);
+  if ((m = dateIs(line))) return setDateIs(m);
 
   const extra = other(line);
   if (extra) return extra;
@@ -962,7 +991,7 @@ const useAI = () => Date.now() >= aiPausedUntil && !!CONFIG.API_BASE && state.ai
 // Commands with one fixed meaning do not need the AI.
 function fixedCommand(line) {
   const plain = line.replace(/[\s.!,;]+$/u, '').trim();
-  if (DONE_TODAY.test(plain) || SIGN_OFF.test(plain) || DEADLINE_IS.test(plain) || DONE_BY.test(plain)) return true;
+  if (DONE_TODAY.test(plain) || SIGN_OFF.test(plain) || DEADLINE_IS.test(plain) || DONE_BY.test(plain) || !!dateIs(plain)) return true;
   if (/^(help|\?|list|undo)$/i.test(line) || (state.ask && state.ask.ids && YES.has(squash(line)))) return true;
   // "ok" or "thanks" needs no AI, unless it answers a question.
   const last = [...state.chat].reverse().find(m => m.role === 'bot');
