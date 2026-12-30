@@ -840,6 +840,10 @@ function other(line) {
 // ---------- One line of user input -> { tag, reply } ----------
 // Messages with an exact answer that the app works out itself, so the AI is never asked.
 const CHATTER = /^(lol|lmao|haha+|hehe+|oops|wow|hmm+|oh|ah|sorry\b.*|my bad|ok(?:ay)? thanks?|thanks? (?:a lot|so much)|thank you (?:so much|very much)|you(?:'| a)re (?:great|awesome|good|the best|smart)|good (?:afternoon|evening)|bye|see you|cheers)$/i;
+// Telling the app about yourself or your business is not a task: "I have a jewellery brand called X based in Y".
+const ABOUT_ME = /^(?:i|we)(?:'m| am| are|'re)?\s*(?:have|own|run|started|work|sell|make|am|are|founded|do)\b.*\b(?:brand|business|company|shop|store|startup|firm|studio|agency|label|called|named|based in|located in|based out of)\b/i;
+const ABOUT_TASKY = /\b(?:need to|have to|has to|must|should|remind|tomorrow|tonight|today|every|by (?:mon|tue|wed|thu|fri|sat|sun|\d)|at \d|\d\s?(?:am|pm))\b/i;
+const aboutMe = line => ABOUT_ME.test(line) && !ABOUT_TASKY.test(line);
 const DUE_Q = /^what(?:'?s| is)(?: due| pending| left| on| happening| planned)?(?: for| on)?\s+(tomorrow|(?:next )?(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|\d{1,2}(?:st|nd|rd|th)?(?: \w+)?)\s*\??$/i;
 const TODAY_Q = /^(today|what('?s| is) (left|due|on today|today|pending today|left today|pending|open)( today)?|left today|what do i have( today)?|what'?s on my list( today)?)\s*\??$/i;
 const LIST_Q = /^(list|show|tasks|open|pending|all|(show|list)( me)?( my| the)?( open| pending)? (tasks|list))\s*\??$/i;
@@ -875,6 +879,7 @@ function handleLine(raw) {
     return { tag: '', reply: listOpen() };
   if (ACK.has(squash(line)) && !/\bdone$/i.test(line)) return { tag: 'Noted' };
   if (CHATTER.test(line)) return { tag: 'Noted' };
+  if (aboutMe(line)) return { tag: 'Noted', reply: 'Good to know. I did not save it as a task. To add one, start with "add".' };
   // "what is due tomorrow", "what's on Friday"
   if ((m = line.match(DUE_Q))) {
     const p = parseWhen(m[1]);
@@ -1000,7 +1005,7 @@ function fixedCommand(line) {
   if (stopQuery(line)) return true;
   const show = line.match(CLIENT_Q);
   if (show && findClient(show[1])) return true;
-  if (TODAY_Q.test(line) || LIST_Q.test(line) || DUE_Q.test(line) || CHATTER.test(line)) return true;
+  if (TODAY_Q.test(line) || LIST_Q.test(line) || DUE_Q.test(line) || CHATTER.test(line) || aboutMe(line)) return true;
   return plainDone(line);
 }
 
