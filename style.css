@@ -227,3 +227,15 @@ body.gated #gate { display:grid; } body.gated #app, body.gated dialog { display:
 .person b { font:650 15px var(--round); overflow-wrap:anywhere; } .person small { color:var(--soft); }
 .person .row { flex-wrap:wrap; }
 nav button.dot { position:relative; } nav button.dot::after { content:""; position:absolute; top:6px; left:calc(50% + 8px); width:10px; height:10px; border-radius:50%; background:#ff5d5d; border:2px solid #05060c; }
+
+.msg.linkmsg { text-decoration:underline; text-underline-offset:3px; color:inherit; }
+
+.msg.report { white-space:pre-wrap; }
+.reportbtns { margin:-2px 0 6px; }
+.card .flag { color:#ffd479; font-weight:600; }
+.checks { display:grid; gap:6px; }
+.check { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.check label { display:flex; align-items:center; gap:10px; min-height:44px; font-size:16px; color:#fff; flex:1; min-width:0; }
+.check input { width:22px; height:22px; flex-shrink:0; }
+.check span { overflow-wrap:anywhere; }
+.check .pill { min-height:36px; padding:4px 12px; font-size:13px; }

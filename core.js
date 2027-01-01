@@ -49,6 +49,8 @@ function normalize(s) {
     t.status = ['todo', 'doing', 'done'].includes(t.status) ? t.status : 'todo';
     t.at = t.at && !isNaN(Date.parse(t.at)) ? t.at : null;
     t.touched = t.touched || t.doneAt || now;
+    if (t.list !== undefined) { t.list = Array.isArray(t.list) ? t.list.filter(i => i && typeof i.text === 'string').slice(0, 50).map(i => ({ text: i.text.slice(0, 120), done: !!i.done })) : []; if (!t.list.length) delete t.list; }
+    if (t.priority !== 'high') delete t.priority;
     if (t.doneAt && !t.doneDate) t.doneDate = ymd(new Date(t.doneAt));
     if (t.repeat === undefined) {
       // Older tasks kept "daily" or "weekly" in the name.
@@ -111,7 +113,7 @@ function normalize(s) {
 }
 
 function signature(t) {
-  return JSON.stringify([t.title, t.status, t.at, t.due, t.repeat, t.notes, t.client]);
+  return JSON.stringify([t.title, t.status, t.at, t.due, t.repeat, t.notes, t.client, t.priority, t.list]);
 }
 
 function save() {
@@ -134,7 +136,7 @@ const forSched = t => ({
   id: t.id, title: t.title, status: t.status, due: t.due || null, at: t.at || null, repeat: t.repeat || null,
   atDate: t.at ? ymd(new Date(t.at)) : null, doneDate: t.doneDate || null, touched: t.touched || 0
 });
-const byTime = (a, b) => Sched.sorter(forSched(a), forSched(b));
+const byTime = (a, b) => (b.priority === 'high') - (a.priority === 'high') || Sched.sorter(forSched(a), forSched(b));
 const openTasks = () => state.tasks.filter(t => t.status !== 'done').sort(byTime);
 const isOverdue = t => Sched.isOverdue(Sched.current(forSched(t), today()) || forSched(t), today());
 const todayTasks = () => Sched.todayList(state.tasks.map(forSched), today()).map(x => state.tasks.find(t => t.id === x.id));
@@ -838,12 +840,103 @@ function other(line) {
 }
 
 // ---------- One line of user input -> { tag, reply } ----------
+
+// ---------- Checklists, priority, finding tasks and client reports ----------
+const progress = t => (t.list || []).filter(i => i.done).length + ' of ' + (t.list || []).length + ' done';
+const splitItems = text => text.split(/\s*[,;\n]\s*/).map(x => x.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
+function addItems(q, items) {
+  const found = matches(q, openTasks());
+  if (found.length !== 1) return { tag: '', reply: found.length ? 'Which one: ' + names(found) + '?' : 'No open task matches "' + q + '".' };
+  const t = found[0];
+  t.list = t.list || [];
+  for (const x of items.slice(0, 30)) if (!t.list.some(i => nameKey(i.text) === nameKey(x))) t.list.push({ text: x.slice(0, 120), done: false });
+  t.list = t.list.slice(0, 50);
+  state.lastTouchedId = t.id;
+  return { tag: 'Checklist', reply: t.title + ': ' + progress(t) + '.' };
+}
+function tickItem(itemQ, taskQ) {
+  const found = matches(taskQ, openTasks().filter(t => (t.list || []).length));
+  if (found.length !== 1) return null;
+  const t = found[0];
+  const hit = matches(itemQ, t.list.filter(i => !i.done).map(i => ({ title: i.text, item: i })));
+  if (hit.length !== 1) return null;
+  hit[0].item.done = true;
+  state.lastTouchedId = t.id;
+  if (t.list.every(i => i.done)) {
+    state.ask = { ids: [t.id], status: 'done', tag: 'Done' };
+    return { tag: 'Ticked', reply: 'Ticked "' + hit[0].item.text + '". Every item on ' + t.title + ' is done. Mark the task done? Say yes.' };
+  }
+  return { tag: 'Ticked', reply: 'Ticked "' + hit[0].item.text + '". ' + t.title + ': ' + progress(t) + '.' };
+}
+function showChecklist(q) {
+  const found = matches(q, openTasks().filter(t => (t.list || []).length));
+  if (found.length !== 1) return null;
+  const t = found[0];
+  return { tag: '', reply: t.title + ' (' + progress(t) + '):\n' + t.list.map(i => '- ' + i.text + (i.done ? ' (done)' : '')).join('\n') };
+}
+function setPriority(q, on) {
+  const found = matches(q, openTasks());
+  if (!found.length) return null; // probably a new task, such as "Flag issue with supplier"
+  if (found.length > 1) return { tag: '', reply: 'Which one: ' + names(found) + '?' };
+  const t = found[0];
+  if (on) t.priority = 'high'; else delete t.priority;
+  state.lastTouchedId = t.id;
+  return { tag: on ? 'Priority' : 'Updated', reply: on ? t.title + ' is marked high priority. It is listed first.' : t.title + ' is no longer high priority.' };
+}
+const haystack = t => [t.title, t.notes, t.client, ...(t.list || []).map(i => i.text)].filter(Boolean).join(' ').toLowerCase();
+function findTasks(q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = state.tasks.filter(t => words.every(w => haystack(t).includes(w)));
+  if (!hits.length) return { tag: '', reply: 'No task mentions "' + q + '".' };
+  const mark = t => t.status === 'done' ? ' (done)' : t.status === 'doing' ? ' (in progress)' : '';
+  return { tag: '', reply: hits.length + ' found:\n' + hits.slice(0, 10).map(t => '- ' + t.title + mark(t)).join('\n') + (hits.length > 10 ? '\nand ' + (hits.length - 10) + ' more.' : '') };
+}
+function clientReport(c, days) {
+  const since = Date.now() - days * 86400e3;
+  const mine = t => clientsOf(t).includes(c);
+  const seen = new Set();
+  const finished = [...state.tasks.filter(t => t.status === 'done' && (t.doneAt || 0) >= since && mine(t)).map(t => t.title),
+    ...state.log.filter(l => l.client === c && l.doneAt >= since).map(l => l.title)].filter(x => !seen.has(nameKey(x)) && seen.add(nameKey(x)));
+  const open = state.tasks.filter(t => t.status !== 'done' && mine(t)).sort(byTime);
+  const line = t => '- ' + t.title + (t.list && t.list.length ? ' (' + progress(t) + ')' : '') + (t.due && !(t.repeat) ? (isOverdue(t) ? ', was due ' : ', due ') + Sched.short(t.due) : '');
+  const sec = (head, items) => items.length ? head + ' (' + items.length + ')\n' + items.join('\n') : '';
+  const late = open.filter(isOverdue), rest = open.filter(t => !isOverdue(t));
+  const body = [sec('Done', finished.map(x => '- ' + x)), sec('In progress', rest.filter(t => t.status === 'doing').map(line)),
+    sec('Coming up', rest.filter(t => t.status !== 'doing').map(line)), sec('Overdue', late.map(line))].filter(Boolean);
+  const head = c + ' update, ' + Sched.short(ymd(new Date(since))) + ' to ' + Sched.short(today());
+  return body.length ? head + '\n\n' + body.join('\n\n') : 'Nothing recorded for ' + c + ' in the last ' + days + ' days.';
+}
+const REPORT_Q = /^(?:(weekly|monthly)\s+)?(?:client\s+)?(?:report|update|summary)\s+(?:for|on|of)\s+(.+)$|^(.+?)\s+(?:(weekly|monthly)\s+)?(?:client\s+)?(?:report|update)$/i;
+// Commands about checklists, priority, finding tasks and client reports. Returns null when the line is something else.
+function extraCommand(line) {
+  let m;
+  if ((m = line.match(/^(?:add|put)\s+(?:the\s+)?(?:items?|subtasks?|steps?|points?)\s+(.+?)\s+(?:to|on|in|for)\s+(.+)$/i))) return addItems(m[2], splitItems(m[1]));
+  if ((m = line.match(/^(.+?)\s+checklist\s*:\s*(.+)$/i)) || (m = line.match(/^checklist\s+(?:for\s+|on\s+)?(.+?)\s*:\s*(.+)$/i))) return addItems(m[1], splitItems(m[2]));
+  if ((m = line.match(/^(?:tick|check|cross)\s+off\s+(.+?)\s+(?:on|in|from|for)\s+(.+)$/i))) { const r = tickItem(m[1], m[2]); if (r) return r; }
+  if ((m = line.match(/^(?:show\s+|what(?:'s| is)\s+)?(?:the\s+)?checklist\s+(?:for|on|of)\s+(.+)$/i))) { const r = showChecklist(m[1]); if (r) return r; }
+  if ((m = line.match(/^(?:flag|prioriti[sz]e|star)\s+(.+)$/i))) { const r = setPriority(m[1], true); if (r) return r; }
+  if ((m = line.match(/^(.+?)\s+(?:is|are)\s+(?:urgent|important|high priority|a priority|top priority)$/i))) { const r = setPriority(m[1], true); if (r) return r; }
+  if ((m = line.match(/^(?:unflag|unstar|deprioriti[sz]e)\s+(.+)$/i)) || (m = line.match(/^(?:remove|clear)\s+(?:the\s+)?(?:flag|priority)\s+(?:from|on)\s+(.+)$/i))) { const r = setPriority(m[1], false); if (r) return r; }
+  if ((m = line.match(/^(?:find|search)\s+tasks?\s+(?:for\s+|about\s+|with\s+)?(.+)$/i)) || (m = line.match(/^tasks?\s+(?:about|with|mentioning)\s+(.+)$/i))) return findTasks(m[1].trim());
+  if ((m = line.match(REPORT_Q))) {
+    const c = findClient((m[2] || m[3] || '').trim());
+    if (c) { const monthly = /monthly/i.test(m[1] || m[4] || ''); return { tag: 'Report', reply: clientReport(c, monthly ? 30 : 7), report: true }; }
+  }
+  return null;
+}
+
+// Pattern check only, used by the router. extraCommand decides whether the line really is one of these.
+const EXTRA_Q = /^(?:(?:add|put)\s+(?:the\s+)?(?:items?|subtasks?|steps?|points?)\s+.+\s+(?:to|on|in|for)\s+.+|.+\s+checklist\s*:\s*.+|checklist\s+.+:\s*.+|(?:tick|check|cross)\s+off\s+.+\s+(?:on|in|from|for)\s+.+|(?:show\s+|what(?:'s| is)\s+)?(?:the\s+)?checklist\s+(?:for|on|of)\s+.+|(?:flag|prioriti[sz]e|star|unflag|unstar)\s+.+|.+\s+(?:is|are)\s+(?:urgent|important|high priority|a priority|top priority)|(?:find|search)\s+tasks?\s+.+|tasks?\s+(?:about|with|mentioning)\s+.+)$/i;
 // Messages with an exact answer that the app works out itself, so the AI is never asked.
 const CHATTER = /^(lol|lmao|haha+|hehe+|oops|wow|hmm+|oh|ah|sorry\b.*|my bad|ok(?:ay)? thanks?|thanks? (?:a lot|so much)|thank you (?:so much|very much)|you(?:'| a)re (?:great|awesome|good|the best|smart)|good (?:afternoon|evening)|bye|see you|cheers)$/i;
 // Telling the app about yourself or your business is not a task: "I have a jewellery brand called X based in Y".
 const ABOUT_ME = /^(?:i|we)(?:'m| am| are|'re)?\s*(?:have|own|run|started|work|sell|make|am|are|founded|do)\b.*\b(?:brand|business|company|shop|store|startup|firm|studio|agency|label|called|named|based in|located in|based out of)\b/i;
 const ABOUT_TASKY = /\b(?:need to|have to|has to|must|should|remind|tomorrow|tonight|today|every|by (?:mon|tue|wed|thu|fri|sat|sun|\d)|at \d|\d\s?(?:am|pm))\b/i;
 const aboutMe = line => ABOUT_ME.test(line) && !ABOUT_TASKY.test(line);
+// Searching the web: the app only builds a Google link. Nothing is sent anywhere until the person taps it.
+const SEARCH_Q = /^(?:google|search(?: google| the web| online| for)?|look ?up|find online|web search)[:\s]+(.{2,150})$/i;
+const searchLink = q => ({ label: q, url: 'https://www.google.com/search?q=' + encodeURIComponent(q) });
+
 const DUE_Q = /^what(?:'?s| is)(?: due| pending| left| on| happening| planned)?(?: for| on)?\s+(tomorrow|(?:next )?(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|\d{1,2}(?:st|nd|rd|th)?(?: \w+)?)\s*\??$/i;
 const TODAY_Q = /^(today|what('?s| is) (left|due|on today|today|pending today|left today|pending|open)( today)?|left today|what do i have( today)?|what'?s on my list( today)?)\s*\??$/i;
 const LIST_Q = /^(list|show|tasks|open|pending|all|(show|list)( me)?( my| the)?( open| pending)? (tasks|list))\s*\??$/i;
@@ -852,6 +945,7 @@ function handleLine(raw) {
   let line = raw.replace(/^\s*[-•*]\s+/, '').replace(/[\s.!,;✅✔️👍]+$/u, '').trim();
   line = line.replace(/\b(compelted|complted|compleated|completd|complet|dnoe|doen|donee+)\b/gi, 'done')
     .replace(/\b(ho\s?ga?ya|ho\s?gya)\b/gi, 'done');
+  { const keep = state.ask; state.ask = null; const x = extraCommand(line); if (x) return x; state.ask = keep; }
   line = line.replace(/^(?:please\s+)?mark\s+(?:the\s+)?(.+?)\s+(?:as\s+)?(done|complete|completed|finished)$/i, '$1 done')
     .replace(/^(?:please\s+)?(?:tick|check|cross)\s+off\s+(?:the\s+)?(.+)$/i, '$1 done');
   // "Yes the due one is done" means "the due one is done".
@@ -879,6 +973,7 @@ function handleLine(raw) {
     return { tag: '', reply: listOpen() };
   if (ACK.has(squash(line)) && !/\bdone$/i.test(line)) return { tag: 'Noted' };
   if (CHATTER.test(line)) return { tag: 'Noted' };
+  if ((m = line.match(SEARCH_Q))) return { tag: 'Search', reply: 'Tap to search Google.', link: searchLink(m[1].trim()) };
   if (aboutMe(line)) return { tag: 'Noted', reply: 'Good to know. I did not save it as a task. To add one, start with "add".' };
   // "what is due tomorrow", "what's on Friday"
   if ((m = line.match(DUE_Q))) {
@@ -981,7 +1076,7 @@ function handleLine(raw) {
 
   // Questions and chat are not tasks.
   if (/\?$/.test(line) || /^(you|u|why|what|how|did|does|can you|could you|it['’]?s|that['’]?s|this is|i already|i have already|already)\b/i.test(line))
-    return { tag: '', reply: 'Not added. To save it as a task, start with "add".' };
+    return { tag: '', reply: 'Not added. To save it as a task, start with "add". To look it up, start with "google".' };
 
   const listed = severalNamed(line, openTasks());
   if (listed.length) return confirmDone(listed);
@@ -992,6 +1087,26 @@ function handleLine(raw) {
 // The phrase rules above stay as the fallback when the AI cannot be reached.
 let aiPausedUntil = 0; // set when the free daily AI allowance is used up
 const useAI = () => Date.now() >= aiPausedUntil && !!CONFIG.API_BASE && state.ai !== false && !!(state.key || auth) && typeof fetch === 'function' && navigator.onLine !== false;
+
+// ---------- The mediator: decides whether a message needs the AI ----------
+// Short, plain messages have one clear reading, so the app's own rules handle them. Anything open to interpretation goes to the AI.
+const TASK_VERB = /^(?:remind me to|call|phone|email|mail|text|message|whatsapp|send|buy|pay|book|print|order|follow up|check|review|prepare|submit|file|renew|collect|pick up|drop|schedule|plan|write|update|finish|confirm|arrange|meet|visit|ship|dispatch|invoice|post|upload|design|draft|clean|fix|pack|deliver|courier)\b/i;
+const OPEN_TO_READING = /\b(?:and|then|also|but|instead|cancel|stop|delete|remove|change|move|reschedule|postpone|push|rename|no longer|it|its|that|this|them|those|same|again|undo|more|less|only)\b|[?]/i;
+const STARTED = /^(.+?)\s+(?:is\s+)?(?:in progress|started|underway)$|^(?:started|starting|start|working on)\s+(.+)$/i;
+function route(lines, text) {
+  if (lines.length !== 1) return { use: 'ai', why: 'several lines' };
+  const line = text.replace(/[\s.!,;]+$/u, '').trim();
+  if (fixedCommand(text)) return { use: 'rules', why: 'fixed command' };
+  if (/^add\s+\S/i.test(line) && !EXTRA_Q.test(line)) return { use: 'rules', why: 'says add' };
+  { const r = line.match(REPORT_Q); if (r && findClient((r[2] || r[3] || '').trim())) return { use: 'rules', why: 'client report' }; }
+  if (state.lastPromptId && /^(?:later|snooze|remind me (?:later|tomorrow))$/i.test(line)) return { use: 'rules', why: 'answer to a reminder' };
+  const words = line.split(/\s+/).length;
+  let m = line.match(STARTED);
+  if (m && matches(m[1] || m[2], openTasks()).length === 1) return { use: 'rules', why: 'one task started' };
+  if (words >= 2 && words <= 10 && TASK_VERB.test(line) && !OPEN_TO_READING.test(line) && !matches(line, openTasks()).length)
+    return { use: 'rules', why: 'plain new task' };
+  return { use: 'ai', why: 'open to reading' };
+}
 
 // Commands with one fixed meaning do not need the AI.
 function fixedCommand(line) {
@@ -1005,7 +1120,7 @@ function fixedCommand(line) {
   if (stopQuery(line)) return true;
   const show = line.match(CLIENT_Q);
   if (show && findClient(show[1])) return true;
-  if (TODAY_Q.test(line) || LIST_Q.test(line) || DUE_Q.test(line) || CHATTER.test(line) || aboutMe(line)) return true;
+  if (TODAY_Q.test(line) || LIST_Q.test(line) || DUE_Q.test(line) || CHATTER.test(line) || aboutMe(line) || SEARCH_Q.test(line) || EXTRA_Q.test(line)) return true;
   return plainDone(line);
 }
 
@@ -1055,9 +1170,13 @@ function applyActions({ actions, reply, shown }, message = '') {
   actions = actions.map(a => ({ ...a,
     client: a.client && message.toLowerCase().includes(String(a.client).toLowerCase()) ? a.client : null,
     notes: a.notes && !(a.type === 'add' && (parseRepeat(a.notes).repeat || parseWhen(a.notes).when)) ? a.notes : null }));
+  // "The banner is ready" does not finish the banner: only an explicit completion word does.
+  if (/\b(?:is|are|was|were)\s+(?:ready|prepared|almost|nearly)\b/i.test(message) && !/\b(?:done|finish\w*|complet\w*|sent|deliver\w*|paid|submitted|ticked)\b/i.test(message))
+    actions = actions.filter(a => !(a.type === 'status' && a.status === 'done'));
   if (/^(task |reminder )?(added|updated|done|noted)\.?$/i.test(reply || '')) reply = '';
   const tags = [];
   const notes = [];
+  const searches = [];
   const time = w => {
     const d = w ? new Date(w) : null;
     if (!d || isNaN(d)) return null;
@@ -1093,6 +1212,7 @@ function applyActions({ actions, reply, shown }, message = '') {
   // Do not add a "done" copy of a task the same answer is already ticking off.
   const ticked = actions.filter(a => a.type === 'status' && shown[a.task - 1]).map(a => nameKey(shown[a.task - 1].title));
   for (const a of actions) {
+    if (a.type === 'search') { const q = String(a.query || '').replace(/\s+/g, ' ').trim().slice(0, 150); if (q.length > 1) searches.push(q); continue; }
     const t = shown[a.task - 1] && state.tasks.find(x => x.id === shown[a.task - 1].id);
     const title = cleanTitle(String(a.title || '').slice(0, 200));
     if (a.type === 'add' && title) {
@@ -1148,7 +1268,7 @@ function applyActions({ actions, reply, shown }, message = '') {
       tags.push('Deleted');
     }
   }
-  return { tags, reply: [reply, ...notes.filter(n => !(reply || '').includes(n))].filter(Boolean).join('\n') };
+  return { tags: searches.length ? [...tags, 'Search'] : tags, searches, reply: [reply, ...notes.filter(n => !(reply || '').includes(n))].filter(Boolean).join('\n') };
 }
 
 let queue = Promise.resolve();
@@ -1158,7 +1278,10 @@ function handleText(raw) {
   const lines = raw.split(/\n+/).map(l => l.trim()).filter(Boolean);
   if (!lines.length) return;
   const text = lines.join('\n');
-  if (!useAI() || fixedCommand(text)) return runRules(addMsg('user', text), lines);
+  const r = useAI() ? route(lines, text) : { use: 'rules', why: 'AI off' };
+  state.route = state.route || { rules: 0, ai: 0 };
+  state.route[r.use]++;
+  if (r.use === 'rules') return runRules(addMsg('user', text), lines);
   const history = state.chat.slice(-6);
   const userMsg = addMsg('user', text);
   setThinking(true);
@@ -1177,13 +1300,15 @@ function handleText(raw) {
     }
     setThinking(false);
     const before = JSON.stringify(state.tasks);
-    const { tags, reply } = applyActions(result, text);
+    const { tags, reply, searches } = applyActions(result, text);
     if (JSON.stringify(state.tasks) !== before) state.undo = before;
     state.ask = null;
     userMsg.tag = summarize(tags);
     save();
     if (!tags.length && (MISS.test(reply) || /\?\s*$/.test(reply))) noteMiss(text, reply, 'unclear');
     if (reply) addMsg('bot', reply);
+    for (const q of searches || []) addMsg('bot', 'Tap to search Google.', { link: searchLink(q) });
+    if (reply || (searches || []).length) { /* answered */ }
     else if (!tags.length) { addMsg('bot', 'Noted.'); if (!/^(thanks|thank you|ok|okay|hi|hello)\b/i.test(text)) noteMiss(text, 'Noted (nothing changed)', 'no-action'); }
   }).catch(e => { setThinking(false); console.error(e); });
 }
@@ -1200,14 +1325,14 @@ function runRules(userMsg, lines) {
   for (const line of parts) {
     const r = handleLine(line);
     if (r.tag) tags.push(r.tag);
-    if (r.reply) replies.push(r.reply);
+    if (r.reply) replies.push(r.link || r.report ? { text: r.reply, link: r.link, report: r.report } : r.reply);
     if (r.reply && !r.tag && MISS.test(r.reply)) noteMiss(line, r.reply, 'unclear');
     else if (/^undo$/i.test(line)) { const prev = [...state.chat].reverse().filter(m => m.role === 'user')[1]; if (prev) noteMiss(prev.text, 'User undid it', 'undone'); }
   }
   if (JSON.stringify(state.tasks) !== before) state.undo = before;
   userMsg.tag = summarize(tags);
   save();
-  for (const r of replies) addMsg('bot', r);
+  for (const r of replies) typeof r === 'string' ? addMsg('bot', r) : addMsg('bot', r.text, r.link ? { link: r.link } : { report: true });
 }
 
 // Reminders, the morning list and follow-ups, shown in the chat. The server sends the same ones as notifications.

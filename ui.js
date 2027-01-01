@@ -70,6 +70,10 @@ function drawChat() {
   const html = list.map((m, i) => {
     const fresh = drawn && !drawn.has(m) && i > list.length - 4 ? ' new' : '';
     const live = m.id && state.tasks.some(t => t.id === m.id);
+    const link = m.link && /^https:\/\/www\.google\.com\/search\?q=/.test(m.link.url || '')
+      ? `<a class="msg bot linkmsg${fresh}" href="${esc(m.link.url)}" target="_blank" rel="noopener noreferrer">Search Google for "${esc(m.link.label)}"</a>` : '';
+    if (link) return link;
+    if (m.report) return `<div class="msg bot report${fresh}">${esc(m.text)}</div><div class="row reportbtns"><button class="pill" data-copy="${state.chat.indexOf(m)}">Copy</button><button class="pill" data-share="${state.chat.indexOf(m)}">Share</button></div>`;
     return (live ? `<button class="msg bot${fresh}" data-act="open" data-id="${m.id}">${esc(m.text)}</button>` : `<div class="msg ${m.role}${fresh}">${esc(m.text)}</div>`) +
       (m.tag ? `<div class="tag">${esc(m.tag)}</div>` : '');
   }).join('') + (thinking ? '<div class="msg bot dots" aria-label="Reading your message"><i></i><i></i><i></i></div>' : '');
@@ -82,14 +86,16 @@ function drawQuick() {
   const prompted = state.lastPromptId && openTasks().some(t => t.id === state.lastPromptId);
   const last = [...state.chat].reverse().find(m => m.role === 'bot');
   const options = state.ask && state.ask.ids ? ['Yes', 'No']
-    : prompted && last && last.id === state.lastPromptId ? ['Done', 'In progress', 'Later', 'Remind me tomorrow']
+    : prompted && last && last.id === state.lastPromptId ? ['Done', 'In progress', ['In 1 hour', 'In 1 hour'], ['Tonight', 'Remind me tonight'], ['Tomorrow morning', 'Remind me tomorrow morning'], ['Next week', 'Remind me next week']]
     : ["What's left?", 'Done for today', 'Weekly summary', 'Help'];
-  setHtml($('quick'), options.map(o => `<button class="pill" data-quick="${esc(o)}">${esc(o)}</button>`).join(''));
+  setHtml($('quick'), options.map(o => { const [label, cmd] = [].concat(o, o); return `<button class="pill" data-quick="${esc(cmd)}">${esc(label)}</button>`; }).join(''));
 }
 
 // ---------- Tasks and board ----------
 const dot = c => DOTS[Math.max(0, (state.clients || []).indexOf(c)) % DOTS.length];
 const shown = t => !filter || clientsOf(t).includes(filter);
+let taskQuery = '';
+const searched = t => !taskQuery || taskQuery.toLowerCase().split(/\s+/).filter(Boolean).every(w => haystack(t).includes(w));
 
 function drawFilters() {
   const used = (state.clients || []).filter(c => openTasks().some(t => clientsOf(t).includes(c)) || c === filter);
@@ -100,9 +106,11 @@ function drawFilters() {
 
 function card(t) {
   const meta = [
+    t.priority === 'high' ? '<span class="flag">Priority</span>' : '',
     ...clientsOf(t).map(c => `<span class="client" style="--dot:${dot(c)}">${esc(c)}</span>`),
     t.status !== 'done' && whenLabel(t) ? `<span class="${isOverdue(t) ? 'late' : ''}">${esc(whenLabel(t).replace(/^./, x => x.toUpperCase()))}</span>` : '',
     t.repeat ? `<span>${esc(Sched.repeatLabel(t.repeat))}</span>` : '',
+    t.list && t.list.length ? `<span>${t.list.filter(i => i.done).length}/${t.list.length} items</span>` : '',
     t.notes ? '<span>Has notes</span>' : ''
   ].filter(Boolean).join('');
   return `<div class="card glass ${t.status}" data-id="${t.id}">${tick(t)}
@@ -114,7 +122,9 @@ const lastDone = status => (a, b) => status === 'done' ? (b.doneAt || 0) - (a.do
 
 function drawTasks() {
   const now = new Set(todayTasks());
-  const all = state.tasks.filter(shown);
+  const all = state.tasks.filter(t => shown(t) && searched(t));
+  $('clientReportBtn').hidden = !filter;
+  if (filter) $('clientReportBtn').textContent = 'Client report for ' + filter;
   // An overdue task sits only in Overdue, as on the Board.
   const late = t => t.status !== 'done' && isOverdue(t);
   const by = s => all.filter(t => t.status === s && !late(t)).sort(lastDone(s));
@@ -178,11 +188,14 @@ function toast(text, action, fn) {
 // ---------- Task sheet ----------
 let editing = null;
 let editStatus = 'todo';
+let editList = [], editPriority = false;
 function openSheet(id) {
   const t = id ? state.tasks.find(x => x.id === id) : null;
   if (id && !t) return;
   editing = t;
   editStatus = t ? t.status : 'todo';
+  editList = t && t.list ? t.list.map(i => ({ ...i })) : [];
+  editPriority = !!(t && t.priority === 'high');
   const r = (t && t.repeat) || {};
   $('fTitle').value = t ? t.title : '';
   $('fClient').innerHTML = `<option value="">${t && !t.client && clientsOf(t).length ? 'From name: ' + esc(clientsOf(t).join(', ')) : 'None'}</option>` +
@@ -200,10 +213,22 @@ function openSheet(id) {
   $('fDelete').hidden = !t;
   $('fSnooze').hidden = !t || t.status === 'done';
   drawStatus();
+  drawList();
   repeatFields();
   if (!$('sheet').open) $('sheet').showModal();
   $('sheet').scrollTop = 0;
   if (t) document.activeElement.blur(); else $('fTitle').focus();
+}
+function drawList() {
+  setHtml($('fList'), editList.map((i, n) => `<div class="check"><label><input type="checkbox" data-item="${n}" ${i.done ? 'checked' : ''}> <span>${esc(i.text)}</span></label><button type="button" class="pill" data-rmitem="${n}" aria-label="Remove ${esc(i.text)}">Remove</button></div>`).join(''));
+  $('fPriority').setAttribute('aria-pressed', String(editPriority));
+}
+function addItem() {
+  const text = $('fItem').value.replace(/\s+/g, ' ').trim();
+  if (!text || editList.length >= 50) return;
+  editList.push({ text: text.slice(0, 120), done: false });
+  $('fItem').value = '';
+  drawList();
 }
 function drawStatus() {
   $('fStatus').innerHTML = STATUSES.map(([s, label]) => `<button type="button" class="pill" data-status="${s}" aria-pressed="${s === editStatus}">${label}</button>`).join('');
@@ -224,6 +249,9 @@ function saveSheet() {
     t.title = title;
     t.client = $('fClient').value || null;
     t.notes = $('fNotes').value.trim();
+    if ($('fItem').value.trim()) addItem();
+    if (editList.length) t.list = editList.map(i => ({ ...i })); else delete t.list;
+    if (editPriority) t.priority = 'high'; else delete t.priority;
     const type = $('fRepeat').value;
     if (type) {
       const rep = { type };
@@ -248,6 +276,8 @@ function drawSettings() {
   $('dailyOn').checked = !!state.daily.on;
   $('aiOn').checked = state.ai !== false;
   $('reportOn').checked = state.report !== false;
+  const rt = state.route || { rules: 0, ai: 0 };
+  $('routeStat').textContent = rt.rules + rt.ai ? 'So far: ' + rt.rules + ' messages read by the app itself, ' + rt.ai + ' sent to the AI.' : '';
   if (document.activeElement !== $('clients')) $('clients').value = (state.clients || []).join('\n');
   $('keyStatus').textContent = state.key ? 'This device is paired, so it can use the AI.'
     : 'Not paired, so messages are read with simple rules. Turning on notifications on your registered phone pairs it. On any other device, paste the key here.';
@@ -429,6 +459,16 @@ document.addEventListener('click', e => {
   if (!b) return;
   const d = b.dataset;
   if (d.view) go(d.view);
+  else if (d.copy !== undefined || d.share !== undefined) {
+    const m = state.chat[Number(d.copy !== undefined ? d.copy : d.share)];
+    if (!m || !m.report) return;
+    if (d.share !== undefined && navigator.share) navigator.share({ text: m.text }).catch(() => {});
+    else navigator.clipboard.writeText(m.text).then(() => toast('Report copied'), () => toast('Could not copy. Select the text instead.'));
+  }
+  else if (d.rmitem !== undefined) { editList.splice(Number(d.rmitem), 1); drawList(); }
+  else if (b.id === 'fPriority') { editPriority = !editPriority; drawList(); }
+  else if (b.id === 'fItemAdd') addItem();
+  else if (b.id === 'clientReportBtn') { go('chat'); handleText('report for ' + filter); }
   else if (d.quick) { const line = d.quick; runRules(addMsg('user', line), [line]); }
   else if (d.filter !== undefined) { filter = d.filter || null; drawNow(); }
   else if (d.status) { editStatus = d.status; drawStatus(); }
@@ -445,6 +485,9 @@ document.addEventListener('click', e => {
     else setTask(holder.dataset.id, { done: 'done', reopen: 'todo', start: 'doing' }[d.act], d.act === 'done' ? holder : null);
   }
 });
+document.addEventListener('change', e => { const i = e.target.dataset && e.target.dataset.item; if (i !== undefined && editList[i]) editList[i].done = e.target.checked; });
+$('fItem').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addItem(); } });
+$('taskSearch').addEventListener('input', e => { taskQuery = e.target.value.trim(); drawNow(); });
 document.addEventListener('toggle', e => { if (e.target.closest && e.target.closest('#allList')) showDone = e.target.open; }, true);
 // Tapping the dimmed area closes a sheet.
 document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => {

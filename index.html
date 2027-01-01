@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0b1238">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css?v=38">
+<link rel="stylesheet" href="style.css?v=39">
 <title>Tasks</title>
 </head>
 <body>
@@ -82,6 +82,8 @@
     <section id="view-tasks" class="view" aria-label="Tasks">
       <div class="scroll">
         <div class="strip filters" aria-label="Filter by client"></div>
+        <input class="text" id="taskSearch" type="search" aria-label="Search tasks" placeholder="Search tasks" autocomplete="off" style="margin-top:10px">
+        <button class="pill" id="clientReportBtn" hidden style="margin-top:10px"></button>
         <button class="pill main wide" id="newBtn" style="margin-top:10px">New task</button>
         <div id="allList"></div>
       </div>
@@ -134,7 +136,8 @@
         <div class="group glass">
           <h2>Reading messages</h2>
           <label class="switch">Use AI to read messages <input type="checkbox" id="aiOn"></label>
-          <p>Sends your message, recent chat, task names and client names to Cloudflare Workers AI.</p>
+          <p>Plain messages like "Call Sam at 3pm" are read by the app itself. Only messages that need interpreting go to Cloudflare Workers AI, with recent chat, task names and client names.</p>
+          <p id="routeStat"></p>
           <label class="switch">Share unclear messages for the daily check <input type="checkbox" id="reportOn"></label>
           <p>When the app can't understand a message, that message and its reply are saved to your own Cloudflare account. A daily check reads them and asks you what to fix.</p>
         </div>
@@ -176,6 +179,11 @@
       <label class="field" id="fMonthdayBox">Day of month <input type="number" id="fMonthday" min="1" max="31" inputmode="numeric"></label>
       <label class="field">Remind at <input type="time" id="fTime"></label>
     </div>
+    <button type="button" class="pill" id="fPriority" aria-pressed="false">High priority</button>
+    <div class="field"><span>Checklist</span>
+      <div id="fList" class="checks"></div>
+      <div class="row"><input class="text" id="fItem" aria-label="New checklist item" placeholder="Add an item" maxlength="120" autocomplete="off"><button type="button" class="pill" id="fItemAdd">Add</button></div>
+    </div>
     <label class="field">Notes and links <textarea id="fNotes" rows="3"></textarea></label>
     <div class="links" id="fLinks"></div>
     <button class="pill main wide">Save task</button>
@@ -192,9 +200,9 @@
   </div>
 </dialog>
 
-<script src="config.js?v=38"></script>
-<script src="shared.js?v=38"></script>
-<script src="core.js?v=38"></script>
-<script src="ui.js?v=38"></script>
+<script src="config.js?v=39"></script>
+<script src="shared.js?v=39"></script>
+<script src="core.js?v=39"></script>
+<script src="ui.js?v=39"></script>
 </body>
 </html>
